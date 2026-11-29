@@ -38,8 +38,11 @@ public sealed class IniDocument
 {
     private readonly List<IniSection> _sections = new();
     private readonly Dictionary<string, IniSection> _byName = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _errors = new();
 
     public IReadOnlyList<IniSection> Sections => _sections;
+
+    public IReadOnlyList<string> Errors => _errors;
 
     public string? Get(string section, string key) =>
         _byName.TryGetValue(section, out IniSection? found) ? found.Get(key) : null;
@@ -71,26 +74,47 @@ public sealed class IniDocument
         var document = new IniDocument();
         IniSection? current = null;
 
+        int lineNumber = 0;
         foreach (string rawLine in text.Split(["\r\n", "\n", "\r"], StringSplitOptions.None))
         {
+            lineNumber++;
             string line = rawLine.Trim();
             if (line.Length == 0) continue;
             if (line[0] == ';' || line[0] == '#') continue;
 
-            if (line[0] == '[' && line[^1] == ']')
+            if (line[0] == '[')
             {
+                if (line[^1] != ']')
+                {
+                    document._errors.Add($"第 {lineNumber} 行的节标题缺少右方括号。");
+                    continue;
+                }
+
                 string name = line[1..^1].Trim();
-                if (name.Length == 0) continue;
+                if (name.Length == 0)
+                {
+                    document._errors.Add($"第 {lineNumber} 行的节名称为空。");
+                    continue;
+                }
+
                 current = document.GetOrAddSection(name);
                 continue;
             }
 
             int equals = line.IndexOf('=');
-            if (equals <= 0) continue;
+            if (equals <= 0)
+            {
+                document._errors.Add($"第 {lineNumber} 行不是有效的键值对。");
+                continue;
+            }
 
             string key = line[..equals].Trim();
             string value = line[(equals + 1)..].Trim();
-            if (key.Length == 0) continue;
+            if (key.Length == 0)
+            {
+                document._errors.Add($"第 {lineNumber} 行的键名称为空。");
+                continue;
+            }
 
             if (value.Length >= 2 &&
                 ((value[0] == '"' && value[^1] == '"') || (value[0] == '\'' && value[^1] == '\'')))

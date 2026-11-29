@@ -58,11 +58,13 @@ public sealed class RunCoordinator
     /// 同一轮（或更早的轮次）重复调用会返回 null，调用方不用再判重。
     /// </summary>
     /// <param name="result">引擎给出的停止结果。</param>
+    /// <param name="activeRunId">界面当前正在等待结束的轮次；不匹配时忽略过期回调。</param>
     /// <param name="startHotkeyText">启动热键文本，用于「按 X 开始下一轮」这类文案。</param>
-    public RunOutcome? Complete(EngineStopResult result, string startHotkeyText)
+    public RunOutcome? Complete(EngineStopResult result, int activeRunId, string startHotkeyText)
     {
         ArgumentNullException.ThrowIfNull(result);
 
+        if (result.RunId != activeRunId) return null;
         if (_handledRunId.HasValue && result.RunId <= _handledRunId.Value) return null;
         _handledRunId = result.RunId;
 

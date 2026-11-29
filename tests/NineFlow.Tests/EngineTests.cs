@@ -245,6 +245,8 @@ internal static class ClickEngineTests
                 afterComplete == null ? "null" : afterComplete.Reason.ToString());
             Program.Equal("完成后 Stop 带上同一个轮次编号", result.RunId, afterComplete!.RunId);
             Program.Check("轮次编号有效", result.RunId > 0, "RunId=" + result.RunId);
+            Program.Equal("引擎暴露当前轮次", result.RunId, engine.CurrentRunId);
+            Program.Check("引擎保留终止结果供旧轮结算", engine.TerminalResult?.RunId == result.RunId);
         }
 
         // 2) 发送失败 → 以错误停止
