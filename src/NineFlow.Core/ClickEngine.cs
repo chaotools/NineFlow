@@ -44,7 +44,7 @@ public sealed class ClickEngine : IDisposable
     private volatile bool _running;
     private volatile bool _stopRequested;
 
-    /// <summary>本轮自然结束时留下的结果（完成 / 出错）；用户主动停止不会写这里。</summary>
+    /// <summary>最近一轮的终止结果，供启动下一轮前结算旧轮使用。</summary>
     private EngineStopResult? _terminalResult;
 
     /// <summary>轮次编号，每 Start 一次 +1。</summary>
@@ -64,6 +64,22 @@ public sealed class ClickEngine : IDisposable
     public event Action<EngineStopResult>? Stopped;
 
     public bool IsRunning => _running;
+
+    public int CurrentRunId
+    {
+        get
+        {
+            lock (_gate) return _runId;
+        }
+    }
+
+    public EngineStopResult? TerminalResult
+    {
+        get
+        {
+            lock (_gate) return _terminalResult;
+        }
+    }
 
     /// <summary>
     /// 在真正开始发送按键之前调用（在引擎线程里）。用于把前台焦点切回目标窗口，

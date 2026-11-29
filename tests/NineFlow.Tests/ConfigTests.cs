@@ -27,6 +27,11 @@ internal static class IniDocumentTests
         Program.Equal("剥离双引号", "hello world", quoted.Get("A", "B"));
         Program.Equal("剥离单引号", "x", quoted.Get("A", "C"));
 
+        IniDocument malformed = IniDocument.Parse("[Broken\nInvalidLine\n[]\n=bad\n[Good]\nKey=Value\n");
+        Program.Equal("记录 INI 语法错误数量", 4, malformed.Errors.Count);
+        Program.Check("语法错误带行号", malformed.Errors.All(error => error.Contains("第 ")), string.Join(" | ", malformed.Errors));
+        Program.Equal("损坏文件中的合法节仍可解析", "Value", malformed.Get("Good", "Key"));
+
         // 写入时保留未知的键
         document.Set("Slot1", "Key", "Enter");
         document.Set("Slot1", "Extra", "x");
@@ -166,11 +171,27 @@ internal static class SettingsStoreTests
             Program.Equal("旧 10 行全部读出", 10, oldSettings.Slots.Count);
             Program.Equal("旧第 10 行按键保留", "F10", oldSettings.Slots[9].Key);
 
-            // 6) 损坏的文件不应该抛异常
-            File.WriteAllText(path, "这不是 ini 文件\n[Slot1\nEnabled=\n");
+            // 6) 可读损坏文件应提示、隔离且不被后续保存覆盖
+            const string damagedText = "这不是 ini 文件\n[Slot1\nEnabled=\n";
+            File.WriteAllText(path, damagedText);
             AppSettings damaged = store.Load();
             Program.Equal("损坏文件回退默认行数", AppDefaults.MinSlots, damaged.Slots.Count);
             Program.Equal("损坏文件回退默认按键", "Down", damaged.Slots[0].Key);
+            Program.Check("损坏文件给出语法提示", damaged.Notes.Any(note => note.StartsWith("syntax|", StringComparison.Ordinal)));
+            Program.Check("损坏原文件已隔离", !File.Exists(path));
+            string[] damagedBackups = Directory.GetFiles(directory, "NineFlow.ini.corrupt-*");
+            Program.Equal("损坏文件只保留一份备份", 1, damagedBackups.Length);
+            Program.Check("备份保留原始损坏内容", damagedBackups.Length == 1 && File.ReadAllText(damagedBackups[0]) == damagedText);
+            Program.Check("隔离后可重新保存配置", store.SaveOptions(damaged, out string repairedError), repairedError);
+            Program.Check("重新保存不会改写损坏备份", File.ReadAllText(damagedBackups[0]) == damagedText);
+
+            // 7) 异常大 Slot 编号不能触发分配或清理循环
+            File.WriteAllText(path, "[Slot2147483647]\nEnabled=1\nKey=Down\n");
+            AppSettings hugeSlot = store.Load();
+            Program.Equal("超大 Slot 编号回退默认行数", AppDefaults.MinSlots, hugeSlot.Slots.Count);
+            Program.Check("超大 Slot 编号给出提示", hugeSlot.Notes.Any(note => note.StartsWith("slotlimit|", StringComparison.Ordinal)));
+            Program.Check("超大 Slot 编号可安全清理", store.SaveConfig(hugeSlot, out string hugeSlotError), hugeSlotError);
+            Program.Equal("超大 Slot 节已删除", null, IniDocument.Load(path).Get("Slot2147483647", "Key"));
         }
         finally
         {

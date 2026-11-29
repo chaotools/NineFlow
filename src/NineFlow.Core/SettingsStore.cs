@@ -76,7 +76,14 @@ public sealed class SettingsStore
         catch (Exception ex)
         {
             settings.Notes.Add("read|" + ex.Message);
+            if (!TryQuarantineFile()) settings.Notes.Add("quarantine|无法备份损坏配置，已停止后续保存以保护原文件。");
             return settings;
+        }
+
+        if (document.Errors.Count > 0)
+        {
+            settings.Notes.Add("syntax|" + document.Errors[0]);
+            if (!TryQuarantineFile()) settings.Notes.Add("quarantine|无法备份损坏配置，已停止后续保存以保护原文件。");
         }
 
         // 行数由文件里实际存在的 SlotN 决定：旧配置有 10 行就读出 10 行，
@@ -86,6 +93,12 @@ public sealed class SettingsStore
         {
             if (!section.Name.StartsWith("Slot", StringComparison.OrdinalIgnoreCase)) continue;
             if (!int.TryParse(section.Name.AsSpan(4), out int number) || number <= 0) continue;
+            if (number > AppDefaults.MaxSlots)
+            {
+                settings.Notes.Add($"slotlimit|槽位编号超出 {AppDefaults.MaxSlots} 行上限，已忽略：{section.Name}");
+                continue;
+            }
+
             if (number > maxSlot) maxSlot = number;
         }
 
@@ -147,7 +160,7 @@ public sealed class SettingsStore
         {
             IniDocument document = LoadForUpdate();
 
-            int count = Math.Max(AppDefaults.MinSlots, settings.Slots.Count);
+            int count = Math.Min(AppDefaults.MaxSlots, Math.Max(AppDefaults.MinSlots, settings.Slots.Count));
             var all = new List<SlotState>(settings.Slots);
             while (all.Count < count) all.Add(AppDefaults.CreateBlankSlot(all.Count + 1));
 
@@ -162,10 +175,12 @@ public sealed class SettingsStore
                 document.Set(section, "Done", slot.Done.ToString(CultureInfo.InvariantCulture));
             }
 
-            // 删行后清掉多余的 SlotN，否则下次读取又会把删掉的行变回来
-            for (int stale = count + 1; stale <= MaxSlotNumber(document); stale++)
+            // 删行后清掉多余的 SlotN；逐个扫描避免异常大编号导致清理循环失控。
+            foreach (IniSection section in document.Sections.ToList())
             {
-                document.RemoveSection("Slot" + stale.ToString(CultureInfo.InvariantCulture));
+                if (!section.Name.StartsWith("Slot", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!int.TryParse(section.Name.AsSpan(4), out int number) || number <= 0) continue;
+                if (number > count) document.RemoveSection(section.Name);
             }
 
             document.Set("Hotkey", "On", settings.HotkeyOn ?? string.Empty);
@@ -248,44 +263,39 @@ public sealed class SettingsStore
 
         try
         {
-            return IniDocument.Load(Path);
+            IniDocument document = IniDocument.Load(Path);
+            if (document.Errors.Count == 0) return document;
+
+            if (!TryQuarantineFile())
+            {
+                throw new InvalidDataException("配置文件存在语法错误且无法备份，已停止保存以保护原文件。");
+            }
+
+            return new IniDocument();
         }
-        catch
+        catch (Exception ex) when (ex is not InvalidDataException)
         {
-            // 读取失败（文件损坏 / 编码异常）：先备份原文件再从空文档继续。
-            // 否则下一次保存——哪怕只是切个开关——会用空配置直接覆盖整个 ini，
-            // 全部槽位、热键和未知键一起丢掉。
-            TryBackupUnreadableFile();
+            if (!TryQuarantineFile())
+            {
+                throw new InvalidDataException("配置文件损坏且无法备份，已停止保存以保护原文件。", ex);
+            }
+
             return new IniDocument();
         }
     }
 
-    /// <summary>把无法读取的配置文件备份成 NineFlow.ini.corrupt-时间戳，失败不阻塞保存。</summary>
-    private void TryBackupUnreadableFile()
+    private bool TryQuarantineFile()
     {
         try
         {
-            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-            File.Copy(Path, Path + ".corrupt-" + stamp, overwrite: true);
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmssfff", CultureInfo.InvariantCulture);
+            File.Move(Path, Path + ".corrupt-" + stamp);
+            return true;
         }
         catch
         {
-            // 备份失败也不阻塞保存：至少进度还能往下写
+            return false;
         }
-    }
-
-    /// <summary>配置文件里最大的 SlotN 编号，用来清理删掉的行留下的旧节。</summary>
-    private static int MaxSlotNumber(IniDocument document)
-    {
-        int max = 0;
-        foreach (IniSection section in document.Sections)
-        {
-            if (!section.Name.StartsWith("Slot", StringComparison.OrdinalIgnoreCase)) continue;
-            if (!int.TryParse(section.Name.AsSpan(4), out int number) || number <= 0) continue;
-            if (number > max) max = number;
-        }
-
-        return max;
     }
 
     private static string? NonEmpty(string? text) =>

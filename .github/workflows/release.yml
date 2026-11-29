@@ -11,7 +11,7 @@ on:
         required: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   ui-tests:
@@ -20,9 +20,25 @@ jobs:
   release:
     needs: ui-tests
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
+      - name: 校验发布标签
+        id: tag
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          $tag = $env:RELEASE_TAG.Trim()
+          if ($tag -notmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+            throw "发布标签必须是稳定 SemVer，例如 v1.1.8；实际为：$tag"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: 检出代码
         uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
 
       - name: 安装 .NET 10
         uses: actions/setup-dotnet@v6
@@ -31,10 +47,11 @@ jobs:
 
       - name: 校验版本号与标签一致
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          $tag = if ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.tag }}') { '${{ inputs.tag }}' } else { '${{ github.ref_name }}' }
-          $tag = $tag.Trim()
-          $version = $tag.TrimStart('v')
+          $tag = $env:RELEASE_TAG
+          $version = $tag.Substring(1)
           [xml]$project = Get-Content 'src/NineFlow.Wpf/NineFlow.Wpf.csproj'
           $declared = @($project.Project.PropertyGroup.Version | Where-Object { $_ }) | Select-Object -First 1
           if ($declared -ne $version) {
@@ -53,9 +70,10 @@ jobs:
 
       - name: 准备发布资产
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          $tag = if ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.tag }}') { '${{ inputs.tag }}' } else { '${{ github.ref_name }}' }
-          $tag = $tag.Trim()
+          $tag = $env:RELEASE_TAG
           Copy-Item 'publish/NineFlow.exe' "NineFlow-$tag.exe"
           Copy-Item '使用说明.md' 'NineFlow-UserGuide-zh.md'
           Copy-Item 'assets/screenshot.png' 'NineFlow-Preview.png'
@@ -65,10 +83,10 @@ jobs:
         # GITHUB_TOKEN 创建的 Release 不会再次触发工作流，使用 PAT 触发 winget。
         env:
           GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
         shell: pwsh
         run: |
-          $tag = if ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.tag }}') { '${{ inputs.tag }}' } else { '${{ github.ref_name }}' }
-          $tag = $tag.Trim()
+          $tag = $env:RELEASE_TAG
           $existing = gh release view $tag --json url 2>$null
           if ($LASTEXITCODE -eq 0) {
             Write-Host "Release $tag 已存在，跳过创建"

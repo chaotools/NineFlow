@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text;
 using NineFlow.Core;
 
 namespace NineFlow.Tests;
@@ -209,8 +211,73 @@ internal static class UpdateTests
         string script = UpdateInstaller.BuildCommandScript();
         Program.Check("替换脚本等待旧进程", script.Contains("tasklist", StringComparison.Ordinal));
         Program.Check("替换脚本覆盖 exe", script.Contains("copy /Y", StringComparison.Ordinal));
+        Program.Check("替换脚本先备份旧版", script.Contains("move /Y \"%TARGET%\" \"%BACKUP%\"", StringComparison.Ordinal));
+        Program.Check("替换脚本使用同卷暂存文件", script.Contains("set \"STAGED=%TARGET%.nineflow-new\"", StringComparison.Ordinal));
+        Program.Check("替换脚本逐字节校验暂存包", script.Contains("fc /B \"%NEW%\" \"%STAGED%\"", StringComparison.Ordinal));
+        Program.Check("替换脚本失败恢复旧版", script.Contains("move /Y \"%BACKUP%\" \"%TARGET%\"", StringComparison.Ordinal));
         Program.Check("替换脚本重新启动", script.Contains("start \"\" \"%TARGET%\"", StringComparison.Ordinal));
         Program.Check("替换脚本会清理自身", script.Contains("del \"%~f0\"", StringComparison.Ordinal));
+        RunInstallerScriptTests();
+    }
+
+    private static void RunInstallerScriptTests()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "nineflow-installer-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            string target = Path.Combine(directory, "NineFlow-test.exe");
+            string replacement = Path.Combine(directory, "NineFlow-new.exe");
+            File.WriteAllText(target, "old-version");
+            File.WriteAllText(replacement, "new-version");
+
+            (int exitCode, string output) = RunInstallerScript(target, replacement);
+            Program.Check("替换脚本成功退出码", exitCode == 0, output);
+            Program.Equal("替换成功后目标内容更新", "new-version", File.ReadAllText(target));
+            Program.Check("替换成功后删除更新包", !File.Exists(replacement));
+            Program.Check("替换成功后删除旧版备份", !File.Exists(target + ".old"));
+
+            File.WriteAllText(target, "old-version");
+            File.WriteAllText(replacement, "new-version");
+            Directory.CreateDirectory(target + ".nineflow-new");
+
+            (exitCode, output) = RunInstallerScript(target, replacement);
+            Program.Check("替换脚本校验失败退出码", exitCode == 1, output);
+            Program.Equal("校验失败后恢复旧版内容", "old-version", File.ReadAllText(target));
+            Program.Check("回滚成功后删除旧版备份", !File.Exists(target + ".old"));
+            Program.Check("更新失败信息写入日志", File.Exists(Path.Combine(directory, "apply-update.log")));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static (int ExitCode, string Output) RunInstallerScript(string target, string replacement)
+    {
+        string scriptPath = Path.Combine(Path.GetDirectoryName(target)!, "apply-update.cmd");
+        string script = "chcp 65001 >nul" + Environment.NewLine + UpdateInstaller.BuildCommandScript()
+            .Replace("start \"\" \"%TARGET%\"", "rem start disabled in test", StringComparison.Ordinal)
+            .Replace("del \"%~f0\" >nul 2>&1", "rem self-delete disabled in test", StringComparison.Ordinal);
+        File.WriteAllText(scriptPath, script, new UTF8Encoding(false));
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            Arguments = $"/d /c call \"{scriptPath}\" \"{target}\" \"{replacement}\" 99999999",
+        };
+
+        using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("无法启动更新脚本测试。");
+        string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        return (process.ExitCode, output);
     }
 
     private static void RunDownloadTests()

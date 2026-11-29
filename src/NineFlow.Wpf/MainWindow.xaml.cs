@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     private int _captureIndex = -1;
     private string _captureBackup = string.Empty;
     private int _statusQueued;
+    private int _activeRunId;
 
     public ObservableCollection<SlotRowVm> Rows { get; } = new();
 
@@ -648,6 +649,7 @@ public partial class MainWindow : Window
         }
 
         List<string> hotkeyProblems = RegisterHotkeys();
+        SettlePendingEngineRun();
         LockTarget(sendTarget);
 
         if (!_engine.Start(plan, out string startError))
@@ -658,6 +660,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        _activeRunId = _engine.CurrentRunId;
         SetRunningState(true);
         PlayStartSound();
         RenderProgress(_engine.Snapshot());
@@ -695,10 +698,12 @@ public partial class MainWindow : Window
             return;
         }
 
+        int runId = _activeRunId;
+        _activeRunId = 0;
         ClearTargetLock();
         SetRunningState(false);
 
-        RunOutcome? outcome = _runCoordinator.Complete(result, HotkeyOnText);
+        RunOutcome? outcome = _runCoordinator.Complete(result, runId, HotkeyOnText);
         if (outcome == null) return;
 
         ApplyRunOutcome(outcome);
@@ -924,12 +929,21 @@ public partial class MainWindow : Window
     {
         if (_closing) return;
 
-        RunOutcome? outcome = _runCoordinator.Complete(result, HotkeyOnText);
+        int runId = _activeRunId;
+        if (result.RunId != runId) return;
+        _activeRunId = 0;
+
+        RunOutcome? outcome = _runCoordinator.Complete(result, runId, HotkeyOnText);
         if (outcome == null) return;
 
         ClearTargetLock();
         SetRunningState(false);
         ApplyRunOutcome(outcome);
+    }
+
+    private void SettlePendingEngineRun()
+    {
+        if (_engine.TerminalResult is { } pending) HandleEngineStoppedOnUi(pending);
     }
 
     private void ApplyRunOutcome(RunOutcome outcome)
