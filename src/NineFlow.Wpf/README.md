@@ -1,7 +1,7 @@
 # NineFlow.Wpf — WPF 界面层（方案 2）
 
 只替换界面层：`NineFlow.Core`（引擎、热键、录键、INI、校验、更新）**一行未改**，
-500 项逻辑测试（完整 532 项）照旧通过。旧 WinForms 工程已移除，仓库只保留 WPF 一个界面方向。
+556 项逻辑测试（完整 588 项）照旧通过。旧 WinForms 工程已移除，仓库只保留 WPF 一个界面方向。
 
 ## 为什么是 WPF
 
@@ -46,8 +46,7 @@ dotnet publish src/NineFlow.Wpf/NineFlow.Wpf.csproj -c Release -o publish
 - 四个读数（本轮 / 累计 / 下轮 / 跳过）从大块指标降级为状态行右端一行小字；
   逐行实时明细与「本次执行」摘要不再占版面，改为悬停提示。
 - 快捷键与续点压成页脚一行键帽（F7 启动 / F8 停止 / F9 重置 / Down 跳过）+「设置 ▾」。
-- 设置菜单改为扁平菜单（`提示音` / `关闭窗口时隐藏到托盘` / `窗口置顶` / `启动时检查更新`），
-  顶栏齿轮与页脚按钮共用同一份菜单，均从按钮下方弹出。
+- 设置统一收在页脚「设置 ▾」按钮中，使用扁平菜单（`提示音` / `关闭窗口时隐藏到托盘` / `窗口置顶` / `启动时检查更新`）。
 - 单实例使用 `Local\NineFlow.SingleInstance.v1`；重复启动会唤回已有窗口，不会同时发送按键。
 - `app.manifest` 声明 `requireAdministrator` 与 PerMonitorV2：双击弹 UAC，高 DPI 下不糊。
 
@@ -55,4 +54,4 @@ dotnet publish src/NineFlow.Wpf/NineFlow.Wpf.csproj -c Release -o publish
 
 1. `build.ps1`、GitHub Actions（build / ui-tests / release / CodeQL）已切到本工程，产物仍为 `NineFlow.exe`。
 2. 根 `README.md`、`使用说明.md` 与截图已按 WPF 界面更新。
-3. `tools/e2e-v2.ps1` 已按 WPF 自动化树重写，当前 76 项全部通过；CI 在 PR / `main` 上自动运行，Release 发布前也会强制执行。
+3. `tools/e2e-v2.ps1` 已按 WPF 自动化树重写，当前 95 项全部通过；CI 在 PR / `main` 上自动运行，Release 发布前也会强制执行。

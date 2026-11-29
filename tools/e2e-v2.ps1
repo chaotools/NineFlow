@@ -173,6 +173,15 @@ function Invoke-Button($window, [string]$automationId) {
     Invoke-Element (Find-ById $window $automationId)
 }
 
+function Set-TextValue($element, [string]$value) {
+    if (-not $element) { throw "自动化输入框不存在" }
+    $pattern = $null
+    if (-not $element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+        throw "元素不支持 ValuePattern：$($element.Current.AutomationId)"
+    }
+    $pattern.SetValue($value)
+}
+
 function Wait-Until([scriptblock]$condition, [int]$timeoutSeconds = 8) {
     $deadline = (Get-Date).AddSeconds($timeoutSeconds)
     do {
@@ -347,7 +356,7 @@ try {
         Check "执行摘要可被自动化读取" ($summary -like "*共 2 行*") "实际: $summary"
 
         Open-SettingsMenu $window
-        foreach ($id in @("menu.save", "menu.load", "menu.update", "menu.beep", "menu.closeToTray", "menu.topMost", "menu.autoUpdate", "menu.diagnostics", "menu.openLog")) {
+        foreach ($id in @("menu.save", "menu.load", "menu.update", "menu.updateMirror", "menu.beep", "menu.closeToTray", "menu.topMost", "menu.autoUpdate", "menu.diagnostics", "menu.openLog")) {
             Check "菜单项 $id 存在" ((Find-GlobalById $id) -ne $null)
         }
         Close-SettingsMenu
@@ -550,6 +559,106 @@ try {
         Invoke-Button $window "slot3.delete"
         $removed = Wait-Until { -not (Find-ById $window "slot3.enabled") } 4
         Check "删除第三行后控件消失" $removed
+    }
+    Stop-All
+
+    Write-Output ""
+    Write-Output "== I. 前台切换后自动停止，避免误发 =="
+    Write-TestIni $iniPath @(@{ Enabled = 1; Key = "F24"; Interval = 0.02; Max = 0 })
+    $proc = Start-NineFlow
+    $window = Get-MainWindow
+    Check "I 主窗口出现" ($window -ne $null)
+    $hwnd = if ($window) { [IntPtr]$window.Current.NativeWindowHandle } else { [IntPtr]::Zero }
+    $catcher = Start-KeyCatcher (Join-Path $WorkDir "target-i.log")
+    Check "I 目标窗口就绪" ($catcher.Ready)
+    Check "I 目标窗口已激活" (Activate-Target $catcher)
+
+    if ($window) {
+        [E2E]::Tap(0x76)
+        $started = Wait-Until {
+            $text = if (Test-Path $catcher.LogPath) { Get-Content $catcher.LogPath -Raw } else { "" }
+            ([regex]::Matches($text, "vk=135;")).Count -ge 3
+        } 4
+        if (-not $started) {
+            [E2E]::Tap(0x76)
+            $started = Wait-Until {
+                $text = if (Test-Path $catcher.LogPath) { Get-Content $catcher.LogPath -Raw } else { "" }
+                ([regex]::Matches($text, "vk=135;")).Count -ge 3
+            } 4
+        }
+        Check "I 已开始发送" $started
+
+        $switched = [E2E]::ForceForeground($hwnd)
+        Check "I 已切换到九序自身窗口" $switched
+        $stopped = Wait-Until { [int](Read-IniValue $iniPath "Slot1" "Done") -gt 0 } 6
+        Check "I 前台变化后自动停止并保存进度" $stopped "实际进度: $(Read-IniValue $iniPath 'Slot1' 'Done')"
+
+        $captured = if (Test-Path $catcher.LogPath) { Get-Content $catcher.LogPath -Raw } else { "" }
+        $afterSwitch = ([regex]::Matches($captured, "vk=135;")).Count
+        Start-Sleep -Milliseconds 500
+        $capturedAfter = if (Test-Path $catcher.LogPath) { Get-Content $catcher.LogPath -Raw } else { "" }
+        $finalCount = ([regex]::Matches($capturedAfter, "vk=135;")).Count
+        Check "I 停止后不再向原目标发送" ($finalCount -eq $afterSwitch) "停止时 $afterSwitch 次，最终 $finalCount 次"
+    }
+    Stop-All
+
+    Write-Output ""
+    Write-Output "== J. 更新下载镜像配置 =="
+    Write-TestIni $iniPath @(@{ Enabled = 1; Key = "F24"; Interval = 0.01; Max = 1 })
+    $proc = Start-NineFlow
+    $window = Get-MainWindow
+    Check "J 主窗口出现" ($window -ne $null)
+
+    if ($window) {
+        Open-SettingsMenu $window
+        Invoke-Element (Find-GlobalById "menu.updateMirror")
+        $opened = Wait-Until { Find-GlobalById "dialog.updateMirror.prefix" } 4
+        Check "更新镜像对话框打开" $opened
+        $prefixBox = Find-GlobalById "dialog.updateMirror.prefix"
+        $mirrorDialog = $null
+        $ancestor = $prefixBox
+        for ($depth = 0; $depth -lt 12 -and $ancestor; $depth++) {
+            $ancestor = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($ancestor)
+            if (-not $ancestor) { break }
+            $windowPattern = $null
+            if ($ancestor.TryGetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern, [ref]$windowPattern)) {
+                $mirrorDialog = $ancestor
+                break
+            }
+        }
+        $dialogSized = Wait-Until {
+            $mirrorDialog -and $mirrorDialog.Current.BoundingRectangle.Width -ge 440
+        } 4
+        $actualWidth = if ($mirrorDialog) { $mirrorDialog.Current.BoundingRectangle.Width } else { 0 }
+        Check "更新镜像对话框满足最小宽度" $dialogSized "实际宽度: $actualWidth"
+        $defaultPattern = $null
+        $null = $prefixBox.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$defaultPattern)
+        Check "更新镜像默认使用 CNB" ($defaultPattern -and $defaultPattern.Current.Value -eq "https://cnb.cool/chaotools/NineFlow/-/releases/download/{tag}/{file}")
+        Set-TextValue $prefixBox "http://mirror.example/{file}"
+        Invoke-Element (Find-GlobalById "dialog.updateMirror.confirm")
+        $invalidStayed = Wait-Until { (Find-GlobalById "dialog.updateMirror.error") -ne $null } 4
+        Check "HTTP 镜像地址被拒绝" $invalidStayed
+        $mirrorError = Find-GlobalById "dialog.updateMirror.error"
+        Check "无效地址错误提示可见" ($mirrorError -and -not $mirrorError.Current.IsOffscreen -and $mirrorError.Current.Name -like "*HTTPS*")
+
+        Set-TextValue $prefixBox "https://cnb.cool/chaotools/NineFlow/-/releases/download/{tag}/{file}"
+        Invoke-Element (Find-GlobalById "dialog.updateMirror.confirm")
+        $saved = Wait-Until { (Read-IniValue $iniPath "General" "UpdateMirror") -eq "https://cnb.cool/chaotools/NineFlow/-/releases/download/{tag}/{file}" } 4
+        Check "有效镜像模板写入 INI" $saved "实际: $(Read-IniValue $iniPath 'General' 'UpdateMirror')"
+        Check "保存镜像后状态提示更新" ((Wait-Status $window "更新下载镜像已保存") -like "*更新下载镜像已保存*")
+        Check "保存后镜像对话框关闭" (-not (Find-GlobalById "dialog.updateMirror.prefix"))
+
+        Open-SettingsMenu $window
+        Invoke-Element (Find-GlobalById "menu.updateMirror")
+        $null = Wait-Until { Find-GlobalById "dialog.updateMirror.prefix" } 4
+        $prefixBox = Find-GlobalById "dialog.updateMirror.prefix"
+        $valuePattern = $null
+        $null = $prefixBox.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$valuePattern)
+        Check "重新打开时回显已保存镜像模板" ($valuePattern -and $valuePattern.Current.Value -eq "https://cnb.cool/chaotools/NineFlow/-/releases/download/{tag}/{file}")
+        Set-TextValue $prefixBox ""
+        Invoke-Element (Find-GlobalById "dialog.updateMirror.confirm")
+        $cleared = Wait-Until { [string](Read-IniValue $iniPath "General" "UpdateMirror") -eq "" } 4
+        Check "清空镜像后恢复直连" $cleared "实际: $(Read-IniValue $iniPath 'General' 'UpdateMirror')"
     }
 }
 finally {

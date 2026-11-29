@@ -265,7 +265,29 @@ internal static class ClickEngineTests
             Program.Check("错误停止带消息", !string.IsNullOrWhiteSpace(failure.Task.Result.Message));
         }
 
-        // 3) 无限模式 + 主动停止
+        // 3) 发送前目标校验失败 → 以错误停止，且不再继续发送
+        var targetSender = new RecordingSender();
+        using (var targetEngine = new ClickEngine(targetSender, warmupMs: 0, skipDelayMs: 0))
+        {
+            var targetStopped = new TaskCompletionSource<EngineStopResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            targetEngine.Stopped += result => targetStopped.TrySetResult(result);
+            int validationCalls = 0;
+            targetEngine.ValidateBeforeSend = () =>
+                Interlocked.Increment(ref validationCalls) >= 2 ? "目标窗口已切换" : null;
+
+            var targetSlots = new List<SlotState>
+            {
+                new() { Index = 1, Enabled = true, Key = "Down", Interval = 0.01, MaxCount = 5 },
+            };
+
+            Program.Check("目标校验场景可以启动", targetEngine.Start(targetSlots, "", 0, out _));
+            Program.Check("等待目标校验错误停止", targetStopped.Task.Wait(5000), "超时未停止");
+            Program.Equal("目标校验失败停止原因", StopReason.Error, targetStopped.Task.Result.Reason);
+            Program.Check("目标校验失败带原因", targetStopped.Task.Result.Message == "目标窗口已切换");
+            Program.Equal("目标校验失败后不再发送", 1, targetSender.CallCount);
+        }
+
+        // 4) 无限模式 + 主动停止
         var infiniteSender = new RecordingSender();
         using (var infiniteEngine = new ClickEngine(infiniteSender, warmupMs: 0, skipDelayMs: 0))
         {

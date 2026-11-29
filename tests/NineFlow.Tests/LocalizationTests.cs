@@ -16,8 +16,11 @@ internal static class UiTextTests
         {
             "app.name", "app.subtitle", "card.slots.title", "card.hotkeys.title",
             "button.save", "button.load", "button.start", "button.stop", "button.reset",
-            "status.stopped", "status.running", "summary.prefix", "summary.none",
+            "status.stopped", "status.running", "status.targetChanged", "status.targetLost",
+            "label.targetLocked", "summary.targetLocked", "summary.prefix", "summary.none",
             "tray.show", "tray.exit", "switch.beep", "switch.closeToTray", "switch.topMost",
+            "menu.updateMirror", "dialog.updateMirror.title", "dialog.updateMirror.text",
+            "status.downloadingMirror", "status.mirrorSaved", "tooltip.updateMirror",
             "hint.resume", "note.read",
         };
 
@@ -48,12 +51,14 @@ internal static class AppSettingsOptionsTests
             settings.Beep = false;
             settings.CloseToTray = false;
             settings.TopMost = true;
+            settings.UpdateMirror = "https://cnb.cool/chaotools/NineFlow/-/releases/download/{tag}/{file}";
             Program.Check("保存界面选项成功", store.SaveOptions(settings, out string optionError), optionError);
 
             AppSettings loaded = store.Load();
             Program.Check("提示音开关已持久化", !loaded.Beep);
             Program.Check("关闭到托盘开关已持久化", !loaded.CloseToTray);
             Program.Check("窗口置顶开关已持久化", loaded.TopMost);
+            Program.Equal("更新镜像已持久化", "https://cnb.cool/chaotools/NineFlow/-/releases/download/{tag}/{file}", loaded.UpdateMirror);
             Program.Equal("界面选项不覆盖累计进度", 40, loaded.Slots[0].Done);
             Program.Equal("界面选项不覆盖热键", "Ctrl+F7", loaded.HotkeyOn);
 
@@ -61,6 +66,7 @@ internal static class AppSettingsOptionsTests
             Program.Check("默认关闭到托盘", defaults.CloseToTray);
             Program.Check("默认开启提示音", defaults.Beep);
             Program.Check("默认不置顶", !defaults.TopMost);
+            Program.Check("默认使用 CNB 更新镜像", defaults.UpdateMirror == UpdateService.CnbMirrorTemplate);
         }
         finally
         {

@@ -39,6 +39,9 @@ public partial class MainWindow : Window
     private IntPtr _windowHandle;
     private IntPtr _targetWindow;
     private string _targetTitle = string.Empty;
+    private IntPtr _lockedTargetWindow;
+    private int _lockedTargetProcessId;
+    private string _lockedTargetTitle = string.Empty;
 
     private volatile bool _closing;
     private bool _exiting;
@@ -89,7 +92,7 @@ public partial class MainWindow : Window
         System.Windows.Application.Current.SessionEnding += (_, _) => _exiting = true;
 
         _runCoordinator = new RunCoordinator(PersistProgress);
-        _engine = new ClickEngine(new KeySender()) { PrepareSendTarget = RestoreTargetFocus };
+        _engine = new ClickEngine(new KeySender()) { PrepareSendTarget = RestoreTargetFocus, ValidateBeforeSend = ValidateLockedTarget };
         _engine.ProgressChanged += HandleEngineProgressChanged;
         _engine.Stopped += HandleEngineStopped;
 
@@ -175,6 +178,7 @@ public partial class MainWindow : Window
         _targetTimer = null;
 
         EngineStopResult? result = _engine.Stop();
+        ClearTargetLock();
 
         // 退出前把界面改动一并落盘（用户可能改了按键却没点保存）
         SyncSettingsFromUi();
@@ -644,9 +648,11 @@ public partial class MainWindow : Window
         }
 
         List<string> hotkeyProblems = RegisterHotkeys();
+        LockTarget(sendTarget);
 
         if (!_engine.Start(plan, out string startError))
         {
+            ClearTargetLock();
             Beep(beepOn: true);
             SetStatus("status.error", "RedBrush", startError);
             return;
@@ -689,6 +695,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        ClearTargetLock();
         SetRunningState(false);
 
         RunOutcome? outcome = _runCoordinator.Complete(result, HotkeyOnText);
@@ -812,6 +819,7 @@ public partial class MainWindow : Window
         _captureBackup = Rows[index].Key;
 
         MiUpdate.IsEnabled = false;
+        MiUpdateMirror.IsEnabled = false;
 
         Rows[index].Key = string.Empty;
         Rows[index].Capturing = true;
@@ -828,6 +836,7 @@ public partial class MainWindow : Window
             _captureIndex = -1;
             _captureBackup = string.Empty;
             MiUpdate.IsEnabled = !_engine.IsRunning && !_updateBusy;
+            MiUpdateMirror.IsEnabled = !_engine.IsRunning && !_updateBusy;
             return;
         }
 
@@ -918,6 +927,7 @@ public partial class MainWindow : Window
         RunOutcome? outcome = _runCoordinator.Complete(result, HotkeyOnText);
         if (outcome == null) return;
 
+        ClearTargetLock();
         SetRunningState(false);
         ApplyRunOutcome(outcome);
     }
@@ -967,6 +977,7 @@ public partial class MainWindow : Window
         MiLoad.IsEnabled = !running;
         BtnReset.IsEnabled = !running;
         MiUpdate.IsEnabled = !running && !_updateBusy;
+        MiUpdateMirror.IsEnabled = !running && !_updateBusy;
 
         TxtHotkeyOn.IsEnabled = !running;
         TxtHotkeyOff.IsEnabled = !running;
@@ -1072,10 +1083,10 @@ public partial class MainWindow : Window
 
         bool targetReady = _targetWindow != IntPtr.Zero && WindowsDesktop.IsWindow(_targetWindow);
         string targetText = targetReady
-            ? UiText.T("summary.target", ShortenTitle(_targetTitle))
+            ? UiText.T(_engine.IsRunning ? "summary.targetLocked" : "summary.target", ShortenTitle(_targetTitle))
             : UiText.T("summary.targetNone");
 
-        TxtTarget.Text = UiText.T("label.target") + "：" +
+        TxtTarget.Text = UiText.T(_engine.IsRunning ? "label.targetLocked" : "label.target") + "：" +
             (targetReady ? ShortenTitle(_targetTitle) : UiText.T("target.none"));
 
         if (active.Count == 0)
@@ -1109,6 +1120,46 @@ public partial class MainWindow : Window
         text += " · " + targetText;
         TxtSummary.Text = text;
         System.Windows.Automation.AutomationProperties.SetHelpText(BtnStart, text);
+    }
+
+    private void LockTarget(IntPtr window)
+    {
+        _lockedTargetWindow = window;
+        _lockedTargetProcessId = WindowsDesktop.GetWindowProcessId(window);
+        _lockedTargetTitle = WindowsDesktop.GetWindowTitle(window);
+        if (_lockedTargetTitle.Length == 0) _lockedTargetTitle = "(无标题窗口)";
+        DiagnosticLog.Info("target", $"锁定目标进程 {_lockedTargetProcessId}：{_lockedTargetTitle}");
+    }
+
+    private void ClearTargetLock()
+    {
+        _lockedTargetWindow = IntPtr.Zero;
+        _lockedTargetProcessId = 0;
+        _lockedTargetTitle = string.Empty;
+    }
+
+    private string? ValidateLockedTarget()
+    {
+        IntPtr locked = _lockedTargetWindow;
+        if (locked == IntPtr.Zero) return null;
+
+        if (!WindowsDesktop.IsWindow(locked))
+        {
+            return UiText.T("status.targetLost", _lockedTargetTitle);
+        }
+
+        IntPtr foreground = WindowsDesktop.GetForegroundWindow();
+        if (foreground == IntPtr.Zero)
+        {
+            return UiText.T("status.targetChanged", _lockedTargetTitle, "(无前台窗口)");
+        }
+
+        if (WindowsDesktop.GetWindowProcessId(foreground) == _lockedTargetProcessId) return null;
+
+        string currentTitle = WindowsDesktop.GetWindowTitle(foreground);
+        if (currentTitle.Length == 0) currentTitle = "(无标题窗口)";
+        DiagnosticLog.Warn("target", $"前台已离开锁定目标“{_lockedTargetTitle}”，当前“{currentTitle}”");
+        return UiText.T("status.targetChanged", _lockedTargetTitle, currentTitle);
     }
 
     private void RestoreTargetFocus()
@@ -1153,6 +1204,7 @@ public partial class MainWindow : Window
 
     private void RememberTarget(IntPtr window)
     {
+        if (_engine.IsRunning) return;
         if (window == IntPtr.Zero || window == _windowHandle) return;
         if (!WindowsDesktop.IsWindow(window)) return;
         if (WindowsDesktop.GetWindowProcessId(window) == _processId) return;

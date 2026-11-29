@@ -31,6 +31,9 @@ public sealed class AppSettings
     /// <summary>启动后自动检查 GitHub 上的新版本。</summary>
     public bool AutoCheckUpdate { get; set; } = true;
 
+    /// <summary>更新包下载镜像的 HTTPS URL 模板；空 = 直连 GitHub。</summary>
+    public string UpdateMirror { get; set; } = UpdateService.CnbMirrorTemplate;
+
     /// <summary>诊断日志：把关键动作记录到本地文件，便于排查问题。默认关闭。</summary>
     public bool Diagnostics { get; set; }
 
@@ -130,6 +133,7 @@ public sealed class SettingsStore
         settings.Beep = document.GetBoolOrNull("General", "Beep") ?? true;
         settings.TopMost = document.GetBoolOrNull("General", "TopMost") ?? false;
         settings.AutoCheckUpdate = document.GetBoolOrNull("General", "AutoCheckUpdate") ?? true;
+        settings.UpdateMirror = document.Get("General", "UpdateMirror")?.Trim() ?? UpdateService.CnbMirrorTemplate;
         settings.Diagnostics = document.GetBoolOrNull("General", "Diagnostics") ?? false;
         settings.ShortcutCreated = document.GetBoolOrNull("App", "ShortcutCreated") ?? false;
 
@@ -208,6 +212,7 @@ public sealed class SettingsStore
         document.Set("General", "Beep", settings.Beep ? "1" : "0");
         document.Set("General", "TopMost", settings.TopMost ? "1" : "0");
         document.Set("General", "AutoCheckUpdate", settings.AutoCheckUpdate ? "1" : "0");
+        document.Set("General", "UpdateMirror", settings.UpdateMirror?.Trim() ?? string.Empty);
         document.Set("General", "Diagnostics", settings.Diagnostics ? "1" : "0");
     }
 
