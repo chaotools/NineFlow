@@ -15,7 +15,7 @@
 
 ```powershell
 dotnet build tests\NineFlow.Tests\NineFlow.Tests.csproj -c Release
-dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll                     # 完整 532 项（500 逻辑 + 32 集成）
+dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll                     # 完整 588 项（556 逻辑 + 32 集成）
 dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll --skip-integration   # 跳过需真实桌面的 32 项
 ```
 

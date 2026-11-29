@@ -8,12 +8,17 @@
 ### 新增
 
 - WPF 主窗口、动态按键行和设置菜单补充稳定的自动化标识与可读摘要，便于 UI 自动化和无障碍工具识别
-- 新增 `.github/workflows/ui-tests.yml`：PR / `main` 自动运行 20 项交付冒烟和 76 项 WPF UI 端到端测试，Release 发布前也必须通过
+- 新增 `.github/workflows/ui-tests.yml`：PR / `main` 自动运行 20 项交付冒烟和 95 项 WPF UI 端到端测试，Release 发布前也必须通过
+- 新增目标窗口锁定：开始时锁定目标进程，运行中前台切换到其他程序时立即停止发送并提示，避免误发
+- 更新包支持配置 CNB 等镜像的 HTTPS URL 模板（`{tag}` / `{version}` / `{file}`）：版本检查仍走 GitHub，
+  镜像超时、HTTP 失败或完整性校验不通过时自动回退 GitHub，最终文件仍须通过 SHA-256、大小和版本校验
+- 新增 CNB 国内镜像仓库与每小时同步流水线，自动同步 GitHub 最新正式 Release 的 exe；更新器默认使用 CNB，留空可关闭
 
 ### 修复
 
 - 重写 `tools/e2e-v2.ps1` 以匹配 WPF 界面，覆盖真实按键、托盘热键、单实例、置顶、重置进度和动态行增删；测试进程直接启动本地构建产物，不再重复触发 SmartScreen 提示
 - 修正 `tools/verify-delivery.ps1` 的 WPF 窗口标题和项目路径识别
+- 修正安全与权限文档：准确说明 `requireAdministrator`、本地文件读写、临时目录和崩溃日志路径
 
 ## [1.1.8] - 2026-11-26
 

@@ -63,6 +63,7 @@ public partial class MainWindow
 
         _updateBusy = true;
         MiUpdate.IsEnabled = false;
+        MiUpdateMirror.IsEnabled = false;
         DiagnosticLog.Info("update", (manual ? "手动" : "自动") + "检查更新开始");
 
         try
@@ -132,8 +133,34 @@ public partial class MainWindow
         finally
         {
             _updateBusy = false;
-            if (!_closing) MiUpdate.IsEnabled = !_engine.IsRunning;
+            if (!_closing)
+            {
+                MiUpdate.IsEnabled = !_engine.IsRunning;
+                MiUpdateMirror.IsEnabled = !_engine.IsRunning;
+            }
         }
+    }
+
+    private void UpdateMirror_Click(object sender, RoutedEventArgs e)
+    {
+        if (_engine.IsRunning || _updateBusy) return;
+        if (_keyCapture.IsCapturing) CancelKeyCapture(restoreValue: true);
+
+        var dialog = new UpdateMirrorDialog(_settings.UpdateMirror) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+
+        _settings.UpdateMirror = dialog.MirrorTemplate;
+        if (!_store.SaveOptions(_settings, out string error))
+        {
+            SetStatus("status.saveFailed", "RedBrush", error);
+            return;
+        }
+
+        string description = string.IsNullOrEmpty(_settings.UpdateMirror)
+            ? "GitHub 直连"
+            : _settings.UpdateMirror;
+        DiagnosticLog.Info("update", "更新下载镜像已保存：" + description);
+        SetStatus("status.mirrorSaved", "GreenBrush", description);
     }
 
     private async Task DownloadAndApplyAsync(UpdateRelease release)
@@ -141,17 +168,31 @@ public partial class MainWindow
         string fileName = Path.GetFileName(release.AssetName);
         string downloadedPath = Path.Combine(UpdateInstaller.WorkDirectory, fileName);
 
-        var progress = new Progress<int>(percent =>
+        var progress = new Progress<UpdateDownloadProgress>(update =>
         {
             if (_closing) return;
-            SetStatus("status.downloading", "AccentBrush", VersionText(release.Version), percent);
+            string statusKey = update.Source == UpdateDownloadSource.Mirror
+                ? "status.downloadingMirror"
+                : "status.downloading";
+            SetStatus(statusKey, "AccentBrush", VersionText(release.Version), update.Percent);
         });
-
-        SetStatus("status.downloading", "AccentBrush", VersionText(release.Version), 0);
 
         try
         {
-            await UpdateService.DownloadAsync(release, downloadedPath, progress);
+            UpdateDownloadResult result = await UpdateService.DownloadAsync(
+                release,
+                downloadedPath,
+                progress,
+                mirrorTemplate: _settings.UpdateMirror);
+
+            if (result.MirrorError != null)
+            {
+                DiagnosticLog.Warn("update", "镜像不可用，已回退 GitHub：" + result.MirrorError);
+            }
+
+            DiagnosticLog.Info("update", result.Source == UpdateDownloadSource.Mirror
+                ? "更新包来自镜像，完整性校验通过"
+                : "更新包来自 GitHub，完整性校验通过");
         }
         catch (Exception ex)
         {

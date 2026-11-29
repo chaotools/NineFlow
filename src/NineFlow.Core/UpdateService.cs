@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace NineFlow.Core;
 
@@ -29,6 +30,16 @@ public sealed record UpdateCheckResult(
     UpdateRelease? Release,
     string? Error);
 
+public enum UpdateDownloadSource
+{
+    GitHub,
+    Mirror,
+}
+
+public sealed record UpdateDownloadProgress(int Percent, UpdateDownloadSource Source);
+
+public sealed record UpdateDownloadResult(UpdateDownloadSource Source, string? MirrorError = null);
+
 /// <summary>
 /// 更新检查与下载。数据源是 GitHub Releases（公开仓库，无需令牌）。
 /// 只负责「查 + 下」，替换 exe 与重启交给 <see cref="UpdateInstaller"/>。
@@ -38,9 +49,12 @@ public static class UpdateService
     /// <summary>GitHub 最新的正式 Release。</summary>
     public const string DefaultFeedUrl = "https://api.github.com/repos/chaotools/NineFlow/releases/latest";
 
+    public const string CnbMirrorTemplate = "https://cnb.cool/chaotools/NineFlow/-/releases/download/{tag}/{file}";
+
     /// <summary>单文件 exe 约 63MB，留足余量后拒绝异常的大文件。</summary>
     public const long MaxDownloadBytes = 200L * 1024 * 1024;
 
+    private static readonly TimeSpan DownloadStallTimeout = TimeSpan.FromSeconds(20);
     private static readonly HttpClient Http = CreateClient();
 
     private static HttpClient CreateClient()
@@ -142,6 +156,81 @@ public static class UpdateService
             || host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase)
             || host.EndsWith(".github.com", StringComparison.OrdinalIgnoreCase)
             || host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>校验镜像 URL 模板；空字符串表示直连 GitHub。</summary>
+    public static bool TryNormalizeMirrorTemplate(string? template, out string normalized, out string error)
+    {
+        normalized = string.Empty;
+        error = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(template)) return true;
+
+        string text = template.Trim();
+        if (!text.Contains("{file}", StringComparison.Ordinal))
+        {
+            error = "镜像模板必须包含 {file} 文件名占位符。";
+            return false;
+        }
+
+        foreach (Match placeholder in Regex.Matches(text, @"\{[^{}]+\}"))
+        {
+            if (placeholder.Value is not ("{tag}" or "{version}" or "{file}"))
+            {
+                error = $"不支持的镜像占位符：{placeholder.Value}";
+                return false;
+            }
+        }
+
+        string sample = text
+            .Replace("{tag}", "v0.0.0", StringComparison.Ordinal)
+            .Replace("{version}", "0.0.0", StringComparison.Ordinal)
+            .Replace("{file}", "NineFlow.exe", StringComparison.Ordinal);
+
+        if (!Uri.TryCreate(sample, UriKind.Absolute, out Uri? uri) ||
+            uri.Scheme != Uri.UriSchemeHttps ||
+            string.IsNullOrEmpty(uri.Host) ||
+            !string.IsNullOrEmpty(uri.UserInfo) ||
+            !string.IsNullOrEmpty(uri.Query) ||
+            !string.IsNullOrEmpty(uri.Fragment))
+        {
+            error = "镜像模板必须是不带账号、查询参数或片段的 HTTPS 地址。";
+            return false;
+        }
+
+        normalized = text;
+        return true;
+    }
+
+    /// <summary>用发布标签、版本和文件名展开镜像 URL 模板。</summary>
+    public static bool TryCreateMirrorUrl(
+        string? mirrorTemplate,
+        UpdateRelease release,
+        out Uri? mirrorUrl,
+        out string error)
+    {
+        mirrorUrl = null;
+
+        if (!TryNormalizeMirrorTemplate(mirrorTemplate, out string normalized, out error)) return false;
+        if (string.IsNullOrEmpty(normalized)) return true;
+        if (!IsTrustedDownloadUrl(release.DownloadUrl))
+        {
+            error = "原始下载地址不是受信任的 GitHub 地址。";
+            return false;
+        }
+
+        string expanded = normalized
+            .Replace("{tag}", Uri.EscapeDataString(release.Tag), StringComparison.Ordinal)
+            .Replace("{version}", Uri.EscapeDataString(Normalize(release.Version).ToString()), StringComparison.Ordinal)
+            .Replace("{file}", Uri.EscapeDataString(release.AssetName), StringComparison.Ordinal);
+
+        if (!Uri.TryCreate(expanded, UriKind.Absolute, out mirrorUrl))
+        {
+            error = "镜像模板展开后不是有效地址。";
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>联网检查；网络类错误统一折算成 Failed，不抛异常。</summary>
@@ -292,16 +381,23 @@ public static class UpdateService
         }
     }
 
-    /// <summary>
-    /// 下载更新包并校验：SHA-256 与发布信息一致（发布方提供时）、大小一致、
-    /// 确实是程序本体、内部版本不低于发布版本。
-    /// 校验不过就删除临时文件并抛出，绝不把可疑文件交给替换步骤。
-    /// </summary>
-    public static async Task DownloadAsync(
+    /// <summary>优先镜像下载，失败回退 GitHub；所有来源都执行相同的完整性校验。</summary>
+    public static Task<UpdateDownloadResult> DownloadAsync(
         UpdateRelease release,
         string destinationPath,
-        IProgress<int>? progress = null,
-        CancellationToken cancellationToken = default)
+        IProgress<UpdateDownloadProgress>? progress = null,
+        CancellationToken cancellationToken = default,
+        string? mirrorTemplate = null) =>
+        DownloadAsync(release, destinationPath, progress, cancellationToken, mirrorTemplate, Http, DownloadStallTimeout);
+
+    internal static async Task<UpdateDownloadResult> DownloadAsync(
+        UpdateRelease release,
+        string destinationPath,
+        IProgress<UpdateDownloadProgress>? progress,
+        CancellationToken cancellationToken,
+        string? mirrorTemplate,
+        HttpClient client,
+        TimeSpan stallTimeout)
     {
         if (!IsTrustedDownloadUrl(release.DownloadUrl))
         {
@@ -312,72 +408,56 @@ public static class UpdateService
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
         string tempPath = destinationPath + ".part";
+        var attempts = new List<Uri>();
+        string? mirrorError = null;
+
+        if (!TryCreateMirrorUrl(mirrorTemplate, release, out Uri? mirrorUrl, out string mirrorConfigError))
+        {
+            mirrorError = "镜像地址无效：" + mirrorConfigError;
+        }
+        else if (mirrorUrl != null)
+        {
+            attempts.Add(mirrorUrl);
+        }
+
+        attempts.Add(release.DownloadUrl);
 
         try
         {
-            using HttpResponseMessage response = await Http
-                .GetAsync(release.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false);
-
-            response.EnsureSuccessStatusCode();
-
-            long? total = response.Content.Headers.ContentLength;
-            if (total is > MaxDownloadBytes)
+            for (int index = 0; index < attempts.Count; index++)
             {
-                throw new InvalidOperationException($"更新包过大（{total.Value / 1024 / 1024} MB），已拒绝。");
-            }
+                cancellationToken.ThrowIfCancellationRequested();
+                UpdateDownloadSource source = index == 0 && mirrorUrl != null
+                    ? UpdateDownloadSource.Mirror
+                    : UpdateDownloadSource.GitHub;
+                progress?.Report(new UpdateDownloadProgress(0, source));
 
-            await using Stream input = await response.Content
-                .ReadAsStreamAsync(cancellationToken)
-                .ConfigureAwait(false);
-
-            string actualSha256;
-            await using (var output = new FileStream(
-                tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
-            {
-                byte[] buffer = new byte[81920];
-                long received = 0;
-                int lastPercent = -1;
-
-                using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-
-                while (true)
+                try
                 {
-                    int read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-                    if (read <= 0) break;
-
-                    received += read;
-                    if (received > MaxDownloadBytes)
-                    {
-                        throw new InvalidOperationException("更新包超过允许的大小，已中止。");
-                    }
-
-                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                    hash.AppendData(buffer, 0, read);
-
-                    if (progress != null && total is > 0)
-                    {
-                        int percent = (int)Math.Min(100, received * 100 / total.Value);
-                        if (percent != lastPercent)
-                        {
-                            lastPercent = percent;
-                            progress.Report(percent);
-                        }
-                    }
+                    await DownloadToTempAsync(release, attempts[index], tempPath, source, progress, cancellationToken, client, stallTimeout)
+                        .ConfigureAwait(false);
+                    File.Move(tempPath, destinationPath, overwrite: true);
+                    return new UpdateDownloadResult(source, mirrorError);
                 }
-
-                actualSha256 = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (source == UpdateDownloadSource.Mirror)
+                {
+                    mirrorError = DescribeDownload(ex);
+                }
+                catch (OperationCanceledException ex)
+                {
+                    throw new InvalidOperationException("下载超时，请检查网络后重试。", ex);
+                }
+                catch (HttpRequestException ex)
+                {
+                    throw new InvalidOperationException(DescribeDownload(ex), ex);
+                }
             }
 
-            long downloaded = new FileInfo(tempPath).Length;
-            string? fileVersion = FileVersionInfo.GetVersionInfo(tempPath).FileVersion;
-
-            if (!TryValidateDownload(release, downloaded, actualSha256, fileVersion, out string validationError))
-            {
-                throw new InvalidOperationException(validationError);
-            }
-
-            File.Move(tempPath, destinationPath, overwrite: true);
+            throw new InvalidOperationException("更新包下载失败。");
         }
         catch
         {
@@ -393,6 +473,98 @@ public static class UpdateService
             throw;
         }
     }
+
+    private static async Task DownloadToTempAsync(
+        UpdateRelease release,
+        Uri downloadUrl,
+        string tempPath,
+        UpdateDownloadSource source,
+        IProgress<UpdateDownloadProgress>? progress,
+        CancellationToken cancellationToken,
+        HttpClient client,
+        TimeSpan stallTimeout)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(stallTimeout);
+
+        using HttpResponseMessage response = await client
+            .GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+            .ConfigureAwait(false);
+
+        response.EnsureSuccessStatusCode();
+
+        long? total = response.Content.Headers.ContentLength;
+        if (total is > MaxDownloadBytes)
+        {
+            throw new InvalidOperationException($"更新包过大（{total.Value / 1024 / 1024} MB），已拒绝。");
+        }
+
+        if (release.Size > 0 && total is > 0 && total.Value != release.Size)
+        {
+            throw new InvalidOperationException($"下载大小与发布信息不一致（{total.Value} / {release.Size} 字节）。");
+        }
+
+        await using Stream input = await response.Content
+            .ReadAsStreamAsync(timeout.Token)
+            .ConfigureAwait(false);
+
+        string actualSha256;
+        await using (var output = new FileStream(
+            tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        {
+            byte[] buffer = new byte[81920];
+            long received = 0;
+            int lastPercent = -1;
+            long? progressTotal = total is > 0 ? total : release.Size > 0 ? release.Size : null;
+
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+            while (true)
+            {
+                timeout.CancelAfter(stallTimeout);
+                int read = await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false);
+                if (read <= 0) break;
+
+                timeout.CancelAfter(stallTimeout);
+                received += read;
+                if (received > MaxDownloadBytes)
+                {
+                    throw new InvalidOperationException("更新包超过允许的大小，已中止。");
+                }
+
+                await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
+                hash.AppendData(buffer, 0, read);
+
+                if (progress != null && progressTotal is > 0)
+                {
+                    int percent = (int)Math.Min(100, received * 100 / progressTotal.Value);
+                    if (percent != lastPercent)
+                    {
+                        lastPercent = percent;
+                        progress.Report(new UpdateDownloadProgress(percent, source));
+                    }
+                }
+            }
+
+            actualSha256 = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+        }
+
+        long downloaded = new FileInfo(tempPath).Length;
+        string? fileVersion = FileVersionInfo.GetVersionInfo(tempPath).FileVersion;
+
+        if (!TryValidateDownload(release, downloaded, actualSha256, fileVersion, out string validationError))
+        {
+            throw new InvalidOperationException(validationError);
+        }
+    }
+
+    private static string DescribeDownload(Exception ex) => ex switch
+    {
+        OperationCanceledException => "下载超时。",
+        HttpRequestException { StatusCode: not null } http => $"服务器返回 {(int)http.StatusCode.Value}。",
+        HttpRequestException => "无法连接下载服务器：" + ex.Message,
+        _ => ex.Message,
+    };
 
     private static string Describe(Exception ex) => ex switch
     {

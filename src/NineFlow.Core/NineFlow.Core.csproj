@@ -17,4 +17,8 @@
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="NineFlow.Tests" />
+  </ItemGroup>
+
 </Project>

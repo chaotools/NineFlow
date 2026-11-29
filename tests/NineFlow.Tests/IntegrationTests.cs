@@ -314,6 +314,10 @@ internal static class IntegrationTests
             return;
         }
 
+        form.Focus();
+        Application.DoEvents();
+        Thread.Sleep(120);
+
         try
         {
             var sender = new KeySender();

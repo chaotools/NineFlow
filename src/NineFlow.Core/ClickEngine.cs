@@ -74,6 +74,9 @@ public sealed class ClickEngine : IDisposable
     /// <summary>切完焦点后给系统留出的稳定时间（毫秒）。</summary>
     public int PrepareSettleMs { get; set; } = 140;
 
+    /// <summary>每次发送前的目标窗口校验；返回非空消息时停止本轮。</summary>
+    public Func<string?>? ValidateBeforeSend { get; set; }
+
     /// <summary>开始一轮连发。计划里的按键已经解析过，引擎不再二次解析。</summary>
     public bool Start(StartPlan plan, out string error)
     {
@@ -242,6 +245,7 @@ public sealed class ClickEngine : IDisposable
                             return;
                         }
 
+                        EnsureCanSend();
                         if (!_sender.Send(_skipTokens, out string skipError)) throw new KeySendException(skipError);
                         ProgressChanged?.Invoke();
                         if (_skipDelayMs > 0) Thread.Sleep(_skipDelayMs);
@@ -274,6 +278,7 @@ public sealed class ClickEngine : IDisposable
                     {
                         if (_stopRequested) break;
 
+                        EnsureCanSend();
                         if (!_sender.Send(tokens[index], out string sendError))
                         {
                             DiagnosticLog.Error("engine",
@@ -309,6 +314,12 @@ public sealed class ClickEngine : IDisposable
             DiagnosticLog.Exception("engine", ex);
             Finish(runId, new EngineStopResult(StopReason.Error, "连点异常：" + ex.Message, session.Snapshot()));
         }
+    }
+
+    private void EnsureCanSend()
+    {
+        string? error = ValidateBeforeSend?.Invoke();
+        if (!string.IsNullOrWhiteSpace(error)) throw new KeySendException(error);
     }
 
     private void Finish(int runId, EngineStopResult? result)
