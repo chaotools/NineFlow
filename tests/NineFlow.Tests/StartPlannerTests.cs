@@ -125,8 +125,9 @@ internal static class StartPlannerTests
             new StartRequest(slots, SkipKey: "Down", SkipCount: "abc"),
             out UiProblem? problem);
 
-        CheckProblem("跳过数不是整数时拒绝", plan, problem, "status.badSkipCount");
-        Program.Check("跳过数问题属于提示级", problem?.Severity == UiProblemSeverity.Warning);
+        CheckProblem("固定前缀不是整数时拒绝", plan, problem, "status.badSkipCount");
+        Program.Check("固定前缀问题属于提示级", problem?.Severity == UiProblemSeverity.Warning);
+        Program.Check("固定前缀错误提示可读", problem != null && problem.Text.Contains("固定前缀"));
     }
 
     private static void ResolvesSkipCount()
@@ -142,17 +143,31 @@ internal static class StartPlannerTests
             new StartRequest(slots, SkipKey: "Down"),
             out UiProblem? problem);
 
-        Program.Check("跳过数留空时生成计划", plan != null, problem?.Text);
+        Program.Check("固定前缀留空时生成计划", plan != null, problem?.Text);
         if (plan == null) return;
 
-        Program.Equal("自动跳过数取启用行的累计最大值", 40, plan.SkipCount);
-        Program.Check("自动跳过时带上跳过键动作", plan.SkipTokens is { Count: > 0 });
+        Program.Equal("前缀为空时只跳过累计进度", 40, plan.SkipCount);
+        Program.Check("需要跳过时带上跳过键动作", plan.SkipTokens is { Count: > 0 });
 
-        StartPlan? manual = StartPlanner.TryCreate(new StartRequest(slots, SkipKey: "Down", SkipCount: "3"), out _);
-        Program.Check("手动跳过数原样采用", manual?.SkipCount == 3);
+        StartPlan? prefixed = StartPlanner.TryCreate(new StartRequest(slots, SkipKey: "Down", SkipCount: "5"), out _);
+        Program.Check("固定前缀会加上累计进度", prefixed?.SkipCount == 45);
 
         StartPlan? negative = StartPlanner.TryCreate(new StartRequest(slots, SkipCount: "-5"), out _);
-        Program.Check("负数跳过数当 0 处理", negative?.SkipCount == 0);
+        Program.Check("负数前缀当 0 处理", negative?.SkipCount == 40);
+
+        StartPlan? first = StartPlanner.TryCreate(
+            new StartRequest(new[] { Slot(1, "Down") }, SkipKey: "Down", SkipCount: "5"), out _);
+        StartPlan? second = StartPlanner.TryCreate(
+            new StartRequest(new[] { Slot(1, "Down", done: 9) }, SkipKey: "Down", SkipCount: "5"), out _);
+        StartPlan? third = StartPlanner.TryCreate(
+            new StartRequest(new[] { Slot(1, "Down", done: 18) }, SkipKey: "Down", SkipCount: "5"), out _);
+        Program.Equal("第一轮固定前缀跳过 5 项", 5, first?.SkipCount);
+        Program.Equal("第二轮跳过 9 + 5 项", 14, second?.SkipCount);
+        Program.Equal("第三轮跳过 18 + 5 项", 23, third?.SkipCount);
+
+        StartPlan? overflow = StartPlanner.TryCreate(
+            new StartRequest(new[] { Slot(1, "Down", done: int.MaxValue) }, SkipKey: "Down", SkipCount: "5"), out _);
+        Program.Equal("前缀加累计进度不溢出", int.MaxValue, overflow?.SkipCount);
     }
 
     private static void WarnsMissingTarget()

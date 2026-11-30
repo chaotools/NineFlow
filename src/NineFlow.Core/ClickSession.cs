@@ -129,11 +129,15 @@ public sealed class ClickSession
         return max;
     }
 
-    /// <summary>
-    /// 自动续点要跳过的项数：只统计真正会执行的行（勾选且有按键）。
-    /// 已停用的行带着历史进度一起参与取最大值，会把跳过数撑大，从而多跳过还没处理的项目。
-    /// </summary>
+    /// <summary>自动续点要跳过的项数；已停用行的历史进度不能撑大跳过量。</summary>
     public static int AutoSkipCount(IEnumerable<SlotState> slots) => MaxDone(slots.Where(slot => slot.IsActive));
+
+    /// <summary>固定前缀加上累计进度，得到本轮实际要跳过的项数。</summary>
+    public static int ResolveSkipCount(IEnumerable<SlotState> slots, int prefixCount)
+    {
+        long count = (long)AutoSkipCount(slots) + Math.Max(0, prefixCount);
+        return (int)Math.Min(int.MaxValue, count);
+    }
 
     /// <summary>按「组合轮次」统计进度，而不是把每一行的按键次数相加。</summary>
     public readonly record struct ComboCounts(int Run, int Max, bool Infinite, int Done);

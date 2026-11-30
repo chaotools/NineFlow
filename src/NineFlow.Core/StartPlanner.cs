@@ -7,7 +7,7 @@ namespace NineFlow.Core;
 /// 然后拿到 <see cref="StartPlan"/> 或一条可渲染的 <see cref="UiProblem"/>。
 ///
 /// 校验顺序与旧实现保持一致，用户看到的「第一个问题」不会变：
-/// 没有启用行 → 逐行按键合法性与热键撞车 → 跳过键合法性与撞车 → 跳过数 → 目标窗口。
+/// 没有启用行 → 逐行按键合法性与热键撞车 → 跳过键合法性与撞车 → 固定前缀 → 目标窗口。
 /// </summary>
 public static class StartPlanner
 {
@@ -107,21 +107,23 @@ public static class StartPlanner
             skipTokens = parsedSkip;
         }
 
-        string skipCountText = (request.SkipCount ?? string.Empty).Trim();
-        int skipCount;
-        if (skipCountText.Length == 0)
+        string skipPrefixText = (request.SkipCount ?? string.Empty).Trim();
+        int skipPrefix;
+        if (skipPrefixText.Length == 0)
         {
-            skipCount = ClickSession.AutoSkipCount(request.Slots);
+            skipPrefix = 0;
         }
-        else if (int.TryParse(skipCountText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int manualSkip))
+        else if (int.TryParse(skipPrefixText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedPrefix))
         {
-            skipCount = Math.Max(0, manualSkip);
+            skipPrefix = Math.Max(0, parsedPrefix);
         }
         else
         {
-            problem = UiProblem.Warn("status.badSkipCount", skipCountText);
+            problem = UiProblem.Warn("status.badSkipCount", skipPrefixText);
             return null;
         }
+
+        int skipCount = ClickSession.ResolveSkipCount(request.Slots, skipPrefix);
 
         if (!request.TargetUsable)
         {
