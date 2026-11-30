@@ -62,6 +62,9 @@ public partial class MainWindow : Window
         _showEvent = showEvent;
         InitializeComponent();
         DataContext = this;
+        TxtSkipKey.ToolTip = UiText.T("tooltip.skipKey");
+        TxtSkipCount.ToolTip = UiText.T("tooltip.skipCount");
+        BtnReset.ToolTip = UiText.T("tooltip.reset");
 
         // 列表出现滚动条时，列头要让出同样宽度，否则列会和行错开
         RowsScroll.ScrollChanged += (_, _) => SyncListGutter();
@@ -727,12 +730,11 @@ public partial class MainWindow : Window
             slot.RunCount = 0;
         }
 
-        TxtSkipCount.Text = string.Empty;
-
+        int skipPrefix = ReadSkipPrefix();
         string? saveError = PersistProgress(_settings.Slots);
         RenderProgress(_settings.Slots);
         SetRunningState(false);
-        SetStatus("status.reset", "GreenBrush");
+        SetStatus(skipPrefix > 0 ? "status.resetWithPrefix" : "status.reset", "GreenBrush", skipPrefix);
         if (saveError != null) SetStatus("status.progressSaveFailed", "RedBrush", saveError);
         RefreshSummary();
         UpdateAutoSkipLabel();
@@ -1051,6 +1053,7 @@ public partial class MainWindow : Window
     {
         var parts = new List<string>();
         var active = new List<SlotState>();
+        int skipPrefix = ReadSkipPrefix();
 
         foreach (SlotState slot in slots)
         {
@@ -1072,20 +1075,22 @@ public partial class MainWindow : Window
             if (!isActive) continue;
 
             parts.Add(slot.MaxCount > 0
-                ? UiText.T("progress.itemMax", slot.Key, slot.RunCount, slot.MaxCount, slot.Done, slot.Done + 1)
+                ? UiText.T("progress.itemMax", slot.Key, slot.RunCount, slot.MaxCount, slot.Done,
+                    (long)slot.Done + skipPrefix + 1)
                 : UiText.T("progress.itemInf", slot.Key, slot.RunCount, slot.Done));
         }
 
         TxtProgress.Text = parts.Count == 0 ? UiText.T("progress.empty") : string.Join("    ", parts);
 
         ClickSession.ComboCounts combos = ClickSession.CountCombos(active);
+        int skipCount = ClickSession.ResolveSkipCount(slots, skipPrefix);
 
         TxtMetricRound.Text = combos.Infinite
             ? combos.Run.ToString(CultureInfo.InvariantCulture) + " / ∞"
             : combos.Run.ToString(CultureInfo.InvariantCulture) + " / " + combos.Max.ToString(CultureInfo.InvariantCulture);
         TxtMetricTotal.Text = combos.Done.ToString(CultureInfo.InvariantCulture);
-        TxtMetricNext.Text = (combos.Done + 1).ToString(CultureInfo.InvariantCulture);
-        TxtMetricSkip.Text = ClickSession.AutoSkipCount(slots).ToString(CultureInfo.InvariantCulture);
+        TxtMetricNext.Text = ((long)combos.Done + skipPrefix + 1).ToString(CultureInfo.InvariantCulture);
+        TxtMetricSkip.Text = skipCount.ToString(CultureInfo.InvariantCulture);
     }
 
     private void RefreshSummary()
@@ -1117,10 +1122,9 @@ public partial class MainWindow : Window
             UiText.T("summary.item", slot.Key,
                 slot.MaxCount > 0 ? slot.MaxCount.ToString(CultureInfo.InvariantCulture) : "∞")));
 
-        string manualSkip = TxtSkipCount.Text.Trim();
-        string skipText = manualSkip.Length == 0
-            ? UiText.T("summary.skipAuto", ClickSession.AutoSkipCount(slots))
-            : UiText.T("summary.skipManual", manualSkip);
+        int skipPrefix = ReadSkipPrefix();
+        int skipCount = ClickSession.ResolveSkipCount(slots, skipPrefix);
+        string skipText = UiText.T("summary.skip", skipPrefix, skipCount);
 
         string text = UiText.T("summary.prefix", items) + " · " +
                       UiText.T("summary.rows", active.Count) + " · " + skipText;
@@ -1245,14 +1249,28 @@ public partial class MainWindow : Window
         return separator >= 0 ? note[(separator + 1)..] : note;
     }
 
+    private void SkipPrefix_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_engine == null || TxtSkipAuto == null) return;
+        RenderProgress(ReadSlotsFromUi());
+        UpdateAutoSkipLabel();
+        RefreshSummary();
+    }
+
+    private int ReadSkipPrefix()
+    {
+        string text = TxtSkipCount.Text.Trim();
+        return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+            ? Math.Max(0, value)
+            : 0;
+    }
+
     private void UpdateAutoSkipLabel()
     {
         if (TxtSkipAuto == null) return;
 
-        string manual = TxtSkipCount.Text.Trim();
-        TxtSkipAuto.Text = manual.Length > 0
-            ? UiText.T("skip.manual", manual)
-            : UiText.T("skip.auto", ClickSession.AutoSkipCount(ReadSlotsFromUi()));
+        int skipCount = ClickSession.ResolveSkipCount(ReadSlotsFromUi(), ReadSkipPrefix());
+        TxtSkipAuto.Text = UiText.T("skip.preview", skipCount);
     }
 
     private string? PersistProgress(IReadOnlyList<SlotState> slots)

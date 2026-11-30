@@ -16,7 +16,7 @@ public sealed class AppSettings
 
     public string SkipKey { get; set; } = AppDefaults.SkipKey;
 
-    /// <summary>跳过数，空 = 自动取累计次数。</summary>
+    /// <summary>固定前缀跳过数，空 = 0；实际跳过数会再加上累计进度。</summary>
     public string SkipCount { get; set; } = string.Empty;
 
     /// <summary>点关闭按钮时隐藏到托盘而不是退出。</summary>

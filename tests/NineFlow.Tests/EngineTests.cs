@@ -162,6 +162,10 @@ internal static class ClickSessionTests
         Program.Equal("MaxDone 仍取全部行的最大值", 40, ClickSession.MaxDone(mixedDone));
         Program.Equal("自动跳过只统计启用的行", 5, ClickSession.AutoSkipCount(mixedDone));
         Program.Equal("全部行都停用时自动跳过为 0", 0, ClickSession.AutoSkipCount(disabled));
+        Program.Equal("固定前缀加累计进度", 10, ClickSession.ResolveSkipCount(mixedDone, 5));
+        Program.Equal("空前缀保持自动跳过", 5, ClickSession.ResolveSkipCount(mixedDone, 0));
+        Program.Equal("负数前缀当 0 处理", 5, ClickSession.ResolveSkipCount(mixedDone, -5));
+        Program.Equal("固定前缀与累计进度不溢出", int.MaxValue, ClickSession.ResolveSkipCount(mixedDone, int.MaxValue));
 
         // 6c) 指标按组合轮次统计：Down + Enter 各 9 次 = 9 组，不是 18 次
         var comboSlots = new List<SlotState>
@@ -337,7 +341,37 @@ internal static class ClickEngineTests
                 " event=" + userStopped.Task.Result.RunId);
         }
 
-        // 5) 参数校验
+        // 5) 固定前缀逐轮叠加：5、14、23
+        var prefixSender = new RecordingSender();
+        using (var prefixEngine = new ClickEngine(prefixSender, warmupMs: 0, skipDelayMs: 0))
+        {
+            var prefixCompletion = new TaskCompletionSource<EngineStopResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            prefixEngine.Stopped += result => prefixCompletion.TrySetResult(result);
+
+            IEnumerable<SlotState> prefixSlots = new[]
+            {
+                new SlotState { Index = 1, Enabled = true, Key = "Down", Interval = 0.01, MaxCount = 9 },
+            };
+
+            Program.Check("固定前缀第一轮启动", prefixEngine.Start(prefixSlots, "Down", 5, out _));
+            Program.Check("固定前缀第一轮完成", prefixCompletion.Task.Wait(5000));
+            Program.Equal("第一轮共跳过 5 项并发送 9 次", 14, prefixSender.CallCount);
+            prefixSlots = prefixCompletion.Task.Result.Slots;
+
+            prefixCompletion = new TaskCompletionSource<EngineStopResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Program.Check("固定前缀第二轮启动", prefixEngine.Start(prefixSlots, "Down", 5, out _));
+            Program.Check("固定前缀第二轮完成", prefixCompletion.Task.Wait(5000));
+            Program.Equal("第二轮累计跳过 14 项并发送 9 次", 37, prefixSender.CallCount);
+            prefixSlots = prefixCompletion.Task.Result.Slots;
+
+            prefixCompletion = new TaskCompletionSource<EngineStopResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Program.Check("固定前缀第三轮启动", prefixEngine.Start(prefixSlots, "Down", 5, out _));
+            Program.Check("固定前缀第三轮完成", prefixCompletion.Task.Wait(5000));
+            Program.Equal("第三轮累计跳过 23 项并发送 9 次", 69, prefixSender.CallCount);
+            Program.Equal("固定前缀第三轮累计进度", 27, prefixCompletion.Task.Result.Slots[0].Done);
+        }
+
+        // 6) 参数校验
         var guardSender = new RecordingSender();
         using (var guardEngine = new ClickEngine(guardSender, warmupMs: 0, skipDelayMs: 0))
         {

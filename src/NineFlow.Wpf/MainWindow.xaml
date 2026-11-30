@@ -190,7 +190,7 @@
                        TextTrimming="CharacterEllipsis" />
         </StackPanel>
 
-        <!-- ============ 页脚：键帽 + 跳过数 + 设置 ============ -->
+        <!-- ============ 页脚：键帽 + 固定前缀 + 设置 ============ -->
         <Grid Grid.Row="4">
             <Grid.RowDefinitions>
                 <RowDefinition Height="1" />
@@ -215,10 +215,10 @@
                     <TextBox x:Name="TxtSkipKey" AutomationProperties.AutomationId="hotkey.skipkey" Style="{StaticResource KbdBox}" Text="Down" Width="46" />
                     <TextBlock Text="跳过" Style="{StaticResource ChipLabel}" />
 
-                    <TextBlock Text="跳过数" Style="{StaticResource ChipLabel}" Margin="6,0,5,0" />
+                    <TextBlock Text="前缀" Style="{StaticResource ChipLabel}" Margin="6,0,5,0" />
                     <Grid Width="36" Height="22" VerticalAlignment="Center">
-                        <TextBox x:Name="TxtSkipCount" AutomationProperties.AutomationId="hotkey.skipcount" Style="{StaticResource KbdBox}" Width="36" />
-                        <TextBlock Text="自动" FontSize="10" IsHitTestVisible="False"
+                        <TextBox x:Name="TxtSkipCount" AutomationProperties.AutomationId="hotkey.skipcount" AutomationProperties.Name="固定前缀跳过数" Style="{StaticResource KbdBox}" Width="36" TextChanged="SkipPrefix_TextChanged" />
+                        <TextBlock Text="0" FontSize="10" IsHitTestVisible="False"
                                    Foreground="{StaticResource TextFaintBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock.Style>
@@ -235,7 +235,7 @@
                     </Grid>
                     <TextBlock x:Name="TxtSkipAuto" FontSize="10" Foreground="{StaticResource TextFaintBrush}"
                                VerticalAlignment="Center" MaxWidth="150" TextTrimming="CharacterEllipsis"
-                               Margin="0,0,10,0" Text="留空 = 自动（当前 0 项）" />
+                               Margin="0,0,10,0" Text="本轮跳过 0 项" />
                 </StackPanel>
 
                 <Button x:Name="BtnMenu" AutomationProperties.AutomationId="button.more" Grid.Column="2" Content="设置 ▾"
