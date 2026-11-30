@@ -10,7 +10,8 @@
         FontFamily="Microsoft YaHei UI"
         FontSize="12"
         UseLayoutRounding="True"
-        SnapsToDevicePixels="True">
+        SnapsToDevicePixels="True"
+        PreviewMouseLeftButtonDown="Window_PreviewMouseLeftButtonDown">
 
     <!-- 「极简单面板」：一整块白面，没有卡片、没有描边，只有发丝线；
          顶栏 44 / 列头 26 / 行区 * / 添加 36 / 页脚 42 / 状态 22 -->
@@ -217,7 +218,7 @@
 
                     <TextBlock Text="前缀" Style="{StaticResource ChipLabel}" Margin="6,0,5,0" />
                     <Grid Width="36" Height="22" VerticalAlignment="Center">
-                        <TextBox x:Name="TxtSkipCount" AutomationProperties.AutomationId="hotkey.skipcount" AutomationProperties.Name="固定前缀跳过数" Style="{StaticResource KbdBox}" Width="36" TextChanged="SkipPrefix_TextChanged" />
+                        <TextBox x:Name="TxtSkipCount" AutomationProperties.AutomationId="hotkey.skipcount" AutomationProperties.Name="固定前缀跳过数" Style="{StaticResource KbdBox}" Width="36" TextChanged="SkipPrefix_TextChanged" KeyDown="SkipPrefix_KeyDown" />
                         <TextBlock Text="0" FontSize="10" IsHitTestVisible="False"
                                    Foreground="{StaticResource TextFaintBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center">
