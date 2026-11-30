@@ -1249,15 +1249,29 @@ public partial class MainWindow : Window
         return separator >= 0 ? note[(separator + 1)..] : note;
     }
 
+    private bool IsFooterInputFocused =>
+        TxtHotkeyOn.IsKeyboardFocusWithin ||
+        TxtHotkeyOff.IsKeyboardFocusWithin ||
+        TxtHotkeyReset.IsKeyboardFocusWithin ||
+        TxtSkipKey.IsKeyboardFocusWithin ||
+        TxtSkipCount.IsKeyboardFocusWithin;
+
+    private bool IsMouseOverFooterInput =>
+        TxtHotkeyOn.IsMouseOver ||
+        TxtHotkeyOff.IsMouseOver ||
+        TxtHotkeyReset.IsMouseOver ||
+        TxtSkipKey.IsMouseOver ||
+        TxtSkipCount.IsMouseOver;
+
     private void Window_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (TxtSkipCount.IsKeyboardFocusWithin && !TxtSkipCount.IsMouseOver)
+        if (IsFooterInputFocused && !IsMouseOverFooterInput)
         {
             Keyboard.ClearFocus();
         }
     }
 
-    private void SkipPrefix_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    private void FooterInput_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
         Keyboard.ClearFocus();

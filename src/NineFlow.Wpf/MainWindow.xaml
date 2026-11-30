@@ -207,18 +207,18 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBox x:Name="TxtHotkeyOn" AutomationProperties.AutomationId="hotkey.start" Style="{StaticResource KbdBox}" Text="F7" Width="34" />
+                    <TextBox x:Name="TxtHotkeyOn" AutomationProperties.AutomationId="hotkey.start" Style="{StaticResource KbdBox}" Text="F7" Width="34" KeyDown="FooterInput_KeyDown" />
                     <TextBlock Text="启动" Style="{StaticResource ChipLabel}" />
-                    <TextBox x:Name="TxtHotkeyOff" AutomationProperties.AutomationId="hotkey.stop" Style="{StaticResource KbdBox}" Text="F8" Width="34" />
+                    <TextBox x:Name="TxtHotkeyOff" AutomationProperties.AutomationId="hotkey.stop" Style="{StaticResource KbdBox}" Text="F8" Width="34" KeyDown="FooterInput_KeyDown" />
                     <TextBlock Text="停止" Style="{StaticResource ChipLabel}" />
-                    <TextBox x:Name="TxtHotkeyReset" AutomationProperties.AutomationId="hotkey.reset" Style="{StaticResource KbdBox}" Text="F9" Width="34" />
+                    <TextBox x:Name="TxtHotkeyReset" AutomationProperties.AutomationId="hotkey.reset" Style="{StaticResource KbdBox}" Text="F9" Width="34" KeyDown="FooterInput_KeyDown" />
                     <TextBlock Text="重置" Style="{StaticResource ChipLabel}" />
-                    <TextBox x:Name="TxtSkipKey" AutomationProperties.AutomationId="hotkey.skipkey" Style="{StaticResource KbdBox}" Text="Down" Width="46" />
+                    <TextBox x:Name="TxtSkipKey" AutomationProperties.AutomationId="hotkey.skipkey" Style="{StaticResource KbdBox}" Text="Down" Width="46" KeyDown="FooterInput_KeyDown" />
                     <TextBlock Text="跳过" Style="{StaticResource ChipLabel}" />
 
                     <TextBlock Text="前缀" Style="{StaticResource ChipLabel}" Margin="6,0,5,0" />
                     <Grid Width="36" Height="22" VerticalAlignment="Center">
-                        <TextBox x:Name="TxtSkipCount" AutomationProperties.AutomationId="hotkey.skipcount" AutomationProperties.Name="固定前缀跳过数" Style="{StaticResource KbdBox}" Width="36" TextChanged="SkipPrefix_TextChanged" KeyDown="SkipPrefix_KeyDown" />
+                        <TextBox x:Name="TxtSkipCount" AutomationProperties.AutomationId="hotkey.skipcount" AutomationProperties.Name="固定前缀跳过数" Style="{StaticResource KbdBox}" Width="36" TextChanged="SkipPrefix_TextChanged" KeyDown="FooterInput_KeyDown" />
                         <TextBlock Text="0" FontSize="10" IsHitTestVisible="False"
                                    Foreground="{StaticResource TextFaintBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center">
