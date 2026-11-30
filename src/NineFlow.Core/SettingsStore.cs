@@ -42,6 +42,24 @@ public sealed class AppSettings
 
     /// <summary>读取配置过程中的提示信息（键名，由界面翻译）。</summary>
     public List<string> Notes { get; } = new();
+
+    /// <summary>生成默认配置副本，保留当前行数、累计进度和快捷方式标记。</summary>
+    public AppSettings CreateDefaultCopy()
+    {
+        int count = Math.Min(AppDefaults.MaxSlots, Math.Max(AppDefaults.MinSlots, Slots.Count));
+        var defaults = new AppSettings
+        {
+            Slots = AppDefaults.CreateSlots(count),
+            ShortcutCreated = ShortcutCreated,
+        };
+
+        for (int i = 0; i < defaults.Slots.Count; i++)
+        {
+            if (i < Slots.Count) defaults.Slots[i].Done = Slots[i].Done;
+        }
+
+        return defaults;
+    }
 }
 
 /// <summary>配置文件的读写：NineFlow.ini。</summary>

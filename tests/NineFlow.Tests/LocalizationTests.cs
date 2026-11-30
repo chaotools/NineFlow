@@ -21,6 +21,8 @@ internal static class UiTextTests
             "tray.show", "tray.exit", "switch.beep", "switch.closeToTray", "switch.topMost",
             "menu.updateMirror", "dialog.updateMirror.title", "dialog.updateMirror.text",
             "status.downloadingMirror", "status.mirrorSaved", "tooltip.updateMirror",
+            "dialog.restoreDefaults.title", "dialog.restoreDefaults.text", "status.defaultsRestored",
+            "status.defaultsRestoredHotkeyProblem", "tooltip.restoreDefaults",
             "hint.resume", "note.read",
         };
 

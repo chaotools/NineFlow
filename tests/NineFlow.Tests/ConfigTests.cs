@@ -139,6 +139,79 @@ internal static class SettingsStoreTests
             AppSettings afterOptions = store.Load();
             Program.Check("选项保存后快捷方式标记仍在", afterOptions.ShortcutCreated);
 
+            // 3.6) 恢复默认只改设置，保留行数、累计进度和快捷方式标记
+            var customized = new AppSettings
+            {
+                Slots = AppDefaults.CreateSlots(4),
+                HotkeyOn = "Ctrl+F7",
+                HotkeyOff = "Ctrl+F8",
+                HotkeyReset = "Ctrl+F9",
+                SkipKey = "Right",
+                SkipCount = "6",
+                CloseToTray = false,
+                Beep = false,
+                TopMost = true,
+                AutoCheckUpdate = false,
+                UpdateMirror = string.Empty,
+                Diagnostics = true,
+                ShortcutCreated = true,
+            };
+            customized.Slots[0].Done = 12;
+            customized.Slots[1].Done = 8;
+            customized.Slots[2].Done = 5;
+            customized.Slots[3].Done = 3;
+            customized.Slots[0].RunCount = 4;
+            customized.Slots[2].Enabled = true;
+            customized.Slots[2].Key = "Space";
+            customized.Slots[2].Interval = 0.5;
+            customized.Slots[2].MaxCount = 2;
+            Program.Check("准备：保存自定义配置", store.SaveConfig(customized, out string customizedError), customizedError);
+
+            IniDocument extended = IniDocument.Load(path);
+            extended.Set("Custom", "Keep", "yes");
+            extended.Save(path);
+
+            AppSettings defaultCopy = customized.CreateDefaultCopy();
+            Program.Equal("恢复默认保留当前行数", 4, defaultCopy.Slots.Count);
+            Program.Equal("恢复默认第 1 行按键", "Down", defaultCopy.Slots[0].Key);
+            Program.Equal("恢复默认第 1 行间隔", 0.02, defaultCopy.Slots[0].Interval);
+            Program.Equal("恢复默认第 1 行次数", 9, defaultCopy.Slots[0].MaxCount);
+            Program.Equal("恢复默认第 2 行按键", "Enter", defaultCopy.Slots[1].Key);
+            Program.Check("恢复默认第 3 行禁用", !defaultCopy.Slots[2].Enabled);
+            Program.Equal("恢复默认第 3 行按键为空", string.Empty, defaultCopy.Slots[2].Key);
+            Program.Equal("恢复默认第 1 行累计进度", 12, defaultCopy.Slots[0].Done);
+            Program.Equal("恢复默认第 2 行累计进度", 8, defaultCopy.Slots[1].Done);
+            Program.Equal("恢复默认第 3 行累计进度", 5, defaultCopy.Slots[2].Done);
+            Program.Equal("恢复默认第 4 行累计进度", 3, defaultCopy.Slots[3].Done);
+            Program.Equal("恢复默认清零本轮进度", 0, defaultCopy.Slots[0].RunCount);
+            Program.Equal("恢复默认启动热键", "F7", defaultCopy.HotkeyOn);
+            Program.Equal("恢复默认停止热键", "F8", defaultCopy.HotkeyOff);
+            Program.Equal("恢复默认重置热键", "F9", defaultCopy.HotkeyReset);
+            Program.Equal("恢复默认跳过键", "Down", defaultCopy.SkipKey);
+            Program.Equal("恢复默认固定前缀为空", string.Empty, defaultCopy.SkipCount);
+            Program.Check("恢复默认开启提示音", defaultCopy.Beep);
+            Program.Check("恢复默认关闭到托盘", defaultCopy.CloseToTray);
+            Program.Check("恢复默认不置顶", !defaultCopy.TopMost);
+            Program.Check("恢复默认启动检查更新", defaultCopy.AutoCheckUpdate);
+            Program.Equal("恢复默认更新镜像", UpdateService.CnbMirrorTemplate, defaultCopy.UpdateMirror);
+            Program.Check("恢复默认关闭诊断", !defaultCopy.Diagnostics);
+            Program.Check("恢复默认保留快捷方式标记", defaultCopy.ShortcutCreated);
+            Program.Equal("生成默认副本不改原配置", "Ctrl+F7", customized.HotkeyOn);
+            Program.Equal("生成默认副本不改原按键", "Space", customized.Slots[2].Key);
+
+            Program.Check("保存恢复默认后的配置", store.SaveConfig(defaultCopy, out string restoredError), restoredError);
+            AppSettings restored = store.Load();
+            Program.Equal("恢复默认后行数仍为 4", 4, restored.Slots.Count);
+            Program.Equal("恢复默认后累计进度仍在", 12, restored.Slots[0].Done);
+            Program.Check("恢复默认后快捷方式标记仍在", restored.ShortcutCreated);
+            Program.Equal("恢复默认保留未知节和键", "yes", IniDocument.Load(path).Get("Custom", "Keep"));
+
+            var tooFew = new AppSettings { Slots = new() { new SlotState { Index = 1, Done = 2 } } };
+            Program.Equal("恢复默认至少保留两行", AppDefaults.MinSlots, tooFew.CreateDefaultCopy().Slots.Count);
+            Program.Equal("恢复默认补齐行时保留已有进度", 2, tooFew.CreateDefaultCopy().Slots[0].Done);
+            var tooMany = new AppSettings { Slots = AppDefaults.CreateSlots(AppDefaults.MaxSlots + 5) };
+            Program.Equal("恢复默认最多保留 20 行", AppDefaults.MaxSlots, tooMany.CreateDefaultCopy().Slots.Count);
+
             // 4) 行数按需：3 行能存能读，删回 2 行后旧节被清理
             Program.Check("保存 3 行成功",
                 store.SaveConfig(new AppSettings { Slots = AppDefaults.CreateSlots(3) }, out string threeError), threeError);

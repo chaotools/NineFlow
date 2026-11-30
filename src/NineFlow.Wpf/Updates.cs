@@ -64,6 +64,7 @@ public partial class MainWindow
         _updateBusy = true;
         MiUpdate.IsEnabled = false;
         MiUpdateMirror.IsEnabled = false;
+        MiRestoreDefaults.IsEnabled = false;
         DiagnosticLog.Info("update", (manual ? "手动" : "自动") + "检查更新开始");
 
         try
@@ -137,6 +138,7 @@ public partial class MainWindow
             {
                 MiUpdate.IsEnabled = !_engine.IsRunning;
                 MiUpdateMirror.IsEnabled = !_engine.IsRunning;
+                MiRestoreDefaults.IsEnabled = !_engine.IsRunning;
             }
         }
     }
