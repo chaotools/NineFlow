@@ -12,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using NineFlow.Core;
 using WinForms = System.Windows.Forms;
+using WpfTextBox = System.Windows.Controls.TextBox;
 using MenuItem = System.Windows.Controls.MenuItem;
 
 namespace NineFlow.Wpf;
@@ -52,6 +53,8 @@ public partial class MainWindow : Window
     private bool _hotkeyProblemShown;
     private int _captureIndex = -1;
     private string _captureBackup = string.Empty;
+    private WpfTextBox? _footerCaptureBox;
+    private string _footerCaptureBackup = string.Empty;
     private int _statusQueued;
     private int _activeRunId;
 
@@ -62,6 +65,9 @@ public partial class MainWindow : Window
         _showEvent = showEvent;
         InitializeComponent();
         DataContext = this;
+        TxtHotkeyOn.ToolTip = UiText.T("tooltip.hotkeyStart");
+        TxtHotkeyOff.ToolTip = UiText.T("tooltip.hotkeyStop");
+        TxtHotkeyReset.ToolTip = UiText.T("tooltip.hotkeyReset");
         TxtSkipKey.ToolTip = UiText.T("tooltip.skipKey");
         TxtSkipCount.ToolTip = UiText.T("tooltip.skipCount");
         BtnReset.ToolTip = UiText.T("tooltip.reset");
@@ -810,6 +816,33 @@ public partial class MainWindow : Window
         BeginKeyCapture(Rows.IndexOf(row));
     }
 
+    private void FooterKeyBox_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is WpfTextBox box) BeginFooterKeyCapture(box);
+    }
+
+    private void BeginFooterKeyCapture(WpfTextBox box)
+    {
+        if (_closing || _engine.IsRunning || !box.IsEnabled) return;
+
+        CancelKeyCapture(restoreValue: true);
+
+        if (!_keyCapture.Start())
+        {
+            SetStatus("status.captureFailed", "OrangeBrush", UiText.T("capture.failed"));
+            return;
+        }
+
+        _footerCaptureBox = box;
+        _footerCaptureBackup = box.Text;
+        box.Text = "…";
+        box.Focus();
+
+        MiUpdate.IsEnabled = false;
+        MiUpdateMirror.IsEnabled = false;
+        SetStatus("status.capturing", "OrangeBrush");
+    }
+
     private void BeginKeyCapture(int index)
     {
         if (_closing || _engine.IsRunning || index < 0 || index >= Rows.Count) return;
@@ -856,10 +889,24 @@ public partial class MainWindow : Window
         MiUpdate.IsEnabled = !_engine.IsRunning && !_updateBusy;
     }
 
+    private void EndFooterKeyCapture(bool restoreValue)
+    {
+        if (_footerCaptureBox == null) return;
+
+        WpfTextBox box = _footerCaptureBox;
+        if (restoreValue) box.Text = _footerCaptureBackup;
+
+        _footerCaptureBox = null;
+        _footerCaptureBackup = string.Empty;
+        MiUpdate.IsEnabled = !_engine.IsRunning && !_updateBusy;
+        MiUpdateMirror.IsEnabled = !_engine.IsRunning && !_updateBusy;
+    }
+
     private void CancelKeyCapture(bool restoreValue)
     {
         _keyCapture.Stop();
         EndKeyCapture(restoreValue);
+        EndFooterKeyCapture(restoreValue);
     }
 
     private void HandleKeyCaptured(string text)
@@ -868,6 +915,42 @@ public partial class MainWindow : Window
 
         Dispatcher.BeginInvoke(new Action(() =>
         {
+            if (_footerCaptureBox != null)
+            {
+                WpfTextBox box = _footerCaptureBox;
+                EndFooterKeyCapture(restoreValue: false);
+                box.Text = text;
+                Keyboard.ClearFocus();
+
+                if (box == TxtSkipKey)
+                {
+                    if (SendSpec.TryParse(text, out _, out string skipError))
+                    {
+                        SetStatus("status.keyCaptured", "GreenBrush", text);
+                    }
+                    else
+                    {
+                        SetStatus("status.skipInvalid", "RedBrush", text, skipError);
+                    }
+                    return;
+                }
+
+                string label = box == TxtHotkeyOn
+                    ? UiText.T("label.start")
+                    : box == TxtHotkeyOff
+                        ? UiText.T("label.stop")
+                        : UiText.T("label.reset");
+                if (HotkeyDef.TryParse(text, out _, out string hotkeyError))
+                {
+                    SetStatus("status.keyCaptured", "GreenBrush", text);
+                }
+                else
+                {
+                    SetStatus("hotkey.invalid", "RedBrush", label, text, hotkeyError);
+                }
+                return;
+            }
+
             int index = _captureIndex;
             EndKeyCapture(restoreValue: false);
 
@@ -885,6 +968,8 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(new Action(() =>
         {
             EndKeyCapture(restoreValue: true);
+            EndFooterKeyCapture(restoreValue: true);
+            Keyboard.ClearFocus();
 
             if (reason != null) SetStatus("status.captureFailed", "OrangeBrush", reason);
             else SetIdleStatus("TextPrimaryBrush");

@@ -207,13 +207,13 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBox x:Name="TxtHotkeyOn" AutomationProperties.AutomationId="hotkey.start" Style="{StaticResource KbdBox}" Text="F7" Width="34" KeyDown="FooterInput_KeyDown" />
+                    <TextBox x:Name="TxtHotkeyOn" AutomationProperties.AutomationId="hotkey.start" Style="{StaticResource KbdBox}" Text="F7" Width="42" KeyDown="FooterInput_KeyDown" PreviewMouseLeftButtonDown="FooterKeyBox_MouseDown" />
                     <TextBlock Text="启动" Style="{StaticResource ChipLabel}" />
-                    <TextBox x:Name="TxtHotkeyOff" AutomationProperties.AutomationId="hotkey.stop" Style="{StaticResource KbdBox}" Text="F8" Width="34" KeyDown="FooterInput_KeyDown" />
+                    <TextBox x:Name="TxtHotkeyOff" AutomationProperties.AutomationId="hotkey.stop" Style="{StaticResource KbdBox}" Text="F8" Width="42" KeyDown="FooterInput_KeyDown" PreviewMouseLeftButtonDown="FooterKeyBox_MouseDown" />
                     <TextBlock Text="停止" Style="{StaticResource ChipLabel}" />
-                    <TextBox x:Name="TxtHotkeyReset" AutomationProperties.AutomationId="hotkey.reset" Style="{StaticResource KbdBox}" Text="F9" Width="34" KeyDown="FooterInput_KeyDown" />
+                    <TextBox x:Name="TxtHotkeyReset" AutomationProperties.AutomationId="hotkey.reset" Style="{StaticResource KbdBox}" Text="F9" Width="42" KeyDown="FooterInput_KeyDown" PreviewMouseLeftButtonDown="FooterKeyBox_MouseDown" />
                     <TextBlock Text="重置" Style="{StaticResource ChipLabel}" />
-                    <TextBox x:Name="TxtSkipKey" AutomationProperties.AutomationId="hotkey.skipkey" Style="{StaticResource KbdBox}" Text="Down" Width="46" KeyDown="FooterInput_KeyDown" />
+                    <TextBox x:Name="TxtSkipKey" AutomationProperties.AutomationId="hotkey.skipkey" Style="{StaticResource KbdBox}" Text="Down" Width="54" KeyDown="FooterInput_KeyDown" PreviewMouseLeftButtonDown="FooterKeyBox_MouseDown" />
                     <TextBlock Text="跳过" Style="{StaticResource ChipLabel}" />
 
                     <TextBlock Text="前缀" Style="{StaticResource ChipLabel}" Margin="6,0,5,0" />
