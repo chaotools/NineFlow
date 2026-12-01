@@ -35,6 +35,7 @@ internal static class Program
         RunGroup("SlotInput", SlotInputTests.Run);
         RunGroup("KeyCapture", KeyCaptureTests.Run);
         RunGroup("KeyConflict", KeyConflictTests.Run);
+        RunGroup("MassSend", MassSendTests.Run);
         RunGroup("Update", UpdateTests.Run);
 
         if (skipIntegration)
