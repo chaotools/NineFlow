@@ -297,7 +297,7 @@ function Write-TestIni([string]$path, $rows, [string]$hotkeyOn = "F7", [string]$
     $lines += "TopMost=$topMost"
     $lines += "AutoCheckUpdate=$autoUpdate"
     $lines += "Diagnostics=$diagnostics"
-    if ($null -ne $updateMirror) { $lines += "UpdateMirror=$updateMirror" }
+    if (-not [string]::IsNullOrEmpty($updateMirror)) { $lines += "UpdateMirror=$updateMirror" }
     $lines += ""
     $lines += "[App]"
     $lines += "ShortcutCreated=1"
