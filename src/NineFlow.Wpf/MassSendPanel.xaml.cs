@@ -18,7 +18,10 @@ public partial class MassSendPanel : Window
     private readonly MassSendService _service;
     private readonly Func<bool> _clickEngineRunning;
     private readonly List<MassSendTemplate> _templates = new();
-    private readonly DispatcherTimer _saveTimer;
+
+    // 内联初始化：构造期给输入框赋值就会触发 TextChanged → MarkDirty，计时器必须先就位
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
+
     private bool _updatingUi;
 
     public MassSendPanel(MassSendStore store, MassSendService service, Func<bool> clickEngineRunning)
@@ -28,6 +31,12 @@ public partial class MassSendPanel : Window
         _store = store;
         _service = service;
         _clickEngineRunning = clickEngineRunning;
+
+        _saveTimer.Tick += (_, _) =>
+        {
+            _saveTimer.Stop();
+            SaveNow();
+        };
 
         Title = UiText.T("masssend.title");
         TxtTemplatesHeader.Text = UiText.T("masssend.templatesHeader");
@@ -56,13 +65,6 @@ public partial class MassSendPanel : Window
         TxtCycleCount.Text = _store.Settings.CycleCount.ToString();
         TxtInterval.Text = (_store.Settings.IntervalMs / 1000.0).ToString("0.##");
         CmbSendKey.SelectedIndex = _store.Settings.SendWithCtrlEnter ? 1 : 0;
-
-        _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
-        _saveTimer.Tick += (_, _) =>
-        {
-            _saveTimer.Stop();
-            SaveNow();
-        };
 
         _service.Progress += OnServiceProgress;
         _service.Finished += OnServiceFinished;
