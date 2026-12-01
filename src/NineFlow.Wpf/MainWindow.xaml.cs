@@ -525,7 +525,7 @@ public partial class MainWindow : Window
     private void RestoreDefaults_Click(object sender, RoutedEventArgs e)
     {
         // 先显式关掉菜单再弹模态确认框：菜单的自动关闭可能被模态消息循环吞掉，留下僵尸弹层
-        ActionMenu.Close();
+        ActionMenu.IsOpen = false;
         RestoreDefaults();
     }
 
