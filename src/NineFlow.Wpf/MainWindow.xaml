@@ -247,6 +247,7 @@
                             <MenuItem x:Name="MiSave" AutomationProperties.AutomationId="menu.save" Header="保存配置" Click="SaveConfig_Click" />
                             <MenuItem x:Name="MiLoad" AutomationProperties.AutomationId="menu.load" Header="读取配置" Click="LoadConfig_Click" />
                             <MenuItem x:Name="MiRestoreDefaults" AutomationProperties.AutomationId="menu.restoreDefaults" Header="恢复默认设置…" Click="RestoreDefaults_Click" />
+                            <MenuItem x:Name="MiMassSend" AutomationProperties.AutomationId="menu.massSend" Header="群发助手…" Click="MassSend_Click" />
                             <MenuItem x:Name="MiUpdate" AutomationProperties.AutomationId="menu.update" Header="检查更新" Click="CheckUpdate_Click" />
                             <MenuItem x:Name="MiUpdateMirror" AutomationProperties.AutomationId="menu.updateMirror" Header="更新下载镜像…" Click="UpdateMirror_Click" ToolTip="设置更新包下载镜像；版本检查仍走 GitHub，镜像失败会自动回退。" />
                             <Separator />

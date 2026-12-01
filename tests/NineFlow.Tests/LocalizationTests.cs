@@ -23,6 +23,9 @@ internal static class UiTextTests
             "status.downloadingMirror", "status.mirrorSaved", "tooltip.updateMirror",
             "dialog.restoreDefaults.title", "dialog.restoreDefaults.text", "status.defaultsRestored",
             "status.defaultsRestoredHotkeyProblem", "tooltip.restoreDefaults",
+            "masssend.menu", "masssend.title", "masssend.status.ready", "masssend.status.running",
+            "masssend.status.done", "masssend.status.stopped", "masssend.error.emptyTemplate",
+            "masssend.badge.imageText", "tooltip.masssend",
             "hint.resume", "note.read",
         };
 
