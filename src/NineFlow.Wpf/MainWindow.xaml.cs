@@ -522,7 +522,12 @@ public partial class MainWindow : Window
         else SetStatus("status.loaded", "GreenBrush");
     }
 
-    private void RestoreDefaults_Click(object sender, RoutedEventArgs e) => RestoreDefaults();
+    private void RestoreDefaults_Click(object sender, RoutedEventArgs e)
+    {
+        // 先显式关掉菜单再弹模态确认框：菜单的自动关闭可能被模态消息循环吞掉，留下僵尸弹层
+        ActionMenu.IsOpen = false;
+        RestoreDefaults();
+    }
 
     private void RestoreDefaults()
     {
@@ -566,9 +571,12 @@ public partial class MainWindow : Window
     {
         CancelKeyCapture(restoreValue: true);
         ActionMenu.PlacementTarget = sender as FrameworkElement ?? BtnMenu;
-        ActionMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-        ActionMenu.HorizontalOffset = 0;
-        ActionMenu.VerticalOffset = 6;
+
+        // 按钮在窗口右下角：菜单向上弹出并右对齐按钮，避免溢出窗口边界
+        ActionMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
+        ActionMenu.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        ActionMenu.HorizontalOffset = BtnMenu.ActualWidth - ActionMenu.DesiredSize.Width - 8;
+        ActionMenu.VerticalOffset = -4;
         ActionMenu.IsOpen = true;
     }
 
