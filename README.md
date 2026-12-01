@@ -3,7 +3,7 @@
 [![build](https://github.com/chaotools/NineFlow/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/chaotools/NineFlow/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/chaotools/NineFlow?sort=semver)](https://github.com/chaotools/NineFlow/releases/latest)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![tests](https://img.shields.io/badge/tests-605%20passed-brightgreen)](#6-测试)
+[![tests](https://img.shields.io/badge/tests-646%20passed-brightgreen)](#6-测试)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6)](#1-功能)
 
 > 徽章说明：`build` 来自 GitHub Actions，实时反映构建状态；`release` 由 shields.io 读取最新 Release，自动跟随版本；`license`、`tests`、`platform` 为静态徽章。
@@ -23,7 +23,8 @@ Windows 桌面「多键连发 · 智能续点」工具，免安装、双击即�
 - **按需按键行**：默认 2 行，最少 2 行、最多 20 行，点「添加一行」即可扩展；每行独立开关、按键、间隔（秒）、次数（0 = 无限）。
 - **按键直接录**：点按键输入框即进入录键状态，按下要用的键即可；识别的是物理按键，
   字母统一显示大写键名（`R` / `V`），组合键写成 `^+S`，`Esc` 取消。
-- **设置菜单**：「设置 ▾」里是保存 / 读取配置、检查更新、提示音 / 关闭到托盘 / 窗口置顶 / 启动时检查更新 / 诊断日志，以及打开日志文件夹；状态提示在窗口底部。
+- **设置菜单**：「设置 ▾」里是保存 / 读取配置、恢复默认设置、检查更新、提示音 / 关闭到托盘 / 窗口置顶 / 启动时检查更新 / 诊断日志，以及打开日志文件夹；状态提示在窗口底部。
+- **恢复默认设置**：二次确认后恢复按键、间隔、次数、热键、固定前缀和界面选项；保留当前行数、累计进度、快捷方式标记与本地日志。
 - **检查更新**：在「设置 ▾」菜单点「检查更新」，或启动时自动查 GitHub 最新版；发现新版确认后
   静默下载、校验、替换 exe 并自动重启，`NineFlow.ini` 配置与进度保留。
 - **固定前缀与续点**：页脚可手填固定前缀，实际跳过数 = 固定前缀 + 累计进度；例如前缀填 5，每轮处理 9 项时会依次跳过 5、14、23 项，重置进度后仍保留前缀。
@@ -106,7 +107,7 @@ NineFlow\
 │     ├─ Updates.cs            检查更新 / 确认 / 静默安装流程
 │     └─ DesktopShortcut.cs    首次运行创建桌面快捷方式
 ├─ tests\
-│  ├─ NineFlow.Tests\          605 项核心逻辑测试 + 32 项真实桌面集成测试
+│  ├─ NineFlow.Tests\          646 项核心逻辑测试 + 32 项真实桌面集成测试
 │  └─ KeyCatcher\              测试辅助：全局键盘钩子记录按键
 ├─ tools\                      发布版 exe 的端到端测试与截图脚本
 └─ build.ps1                   一键构建
@@ -155,12 +156,12 @@ dotnet build tests\NineFlow.Tests\NineFlow.Tests.csproj -c Release
 dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll
 ```
 
-- **637 项**单元 / 集成测试：其中 605 项核心逻辑测试、32 项真实桌面集成测试，覆盖 INI 解析与往返、
+- **678 项**单元 / 集成测试：其中 646 项核心逻辑测试、32 项真实桌面集成测试，覆盖 INI 解析与往返、
   配置与界面选项、按键名映射、组合按键解析、热键解析、连点调度与引擎、固定前缀与累计续点、
   启动校验与执行计划、运行结束的状态迁移、界面行解析、真实 `RegisterHotKey` + `WM_HOTKEY`、
   真实 `SendInput` 投递、0.02 秒发送频率；更新检查的 Release 解析、版本比较、
   下载地址校验与替换脚本。
-- **95 项**对发布版 exe 的端到端测试（`tools\e2e-v2.ps1`，UI 自动化驱动真实窗口 +
+- **134 项**对发布版 exe 的端到端测试（`tools\e2e-v2.ps1`，UI 自动化驱动真实窗口 +
   全局键盘钩子统计按键）：
   - 名称与自动化元素、摘要文案
   - **只执行勾选的行**（勾选行发 3 次、未勾选行 0 次、除启动热键外无多余按键）
@@ -169,10 +170,11 @@ dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll
   - F7/F8 开始停止、F9 重置进度与进度保存
   - 关闭到托盘关闭时正常退出并保存进度
   - 动态添加 / 删除按键行
+  - 恢复默认设置：确认 / 取消、默认值落盘、行数与累计进度保留、日志保留
   - 前台切换到其他程序后立即停止，且不再继续发送
 - **`tools\verify-delivery.ps1`**：20 项交付目录自检（启动、自建 ini、工作目录无关性、单实例、版本号）。
-- **CI**：PR 和推送到 `main` 时，GitHub Actions 先运行交付冒烟与 95 项 WPF UI e2e，
-  再编译并运行 605 项核心逻辑测试（跳过需要真实桌面的 32 项集成测试）；Release 也必须先通过 UI 测试。
+- **CI**：PR 和推送到 `main` 时，GitHub Actions 先运行交付冒烟与 134 项 WPF UI e2e，
+  再编译并运行 646 项核心逻辑测试（跳过需要真实桌面的 32 项集成测试）；Release 也必须先通过 UI 测试。
   本机运行 UI 测试时请使用管理员 PowerShell，避免提权窗口无法被 UI 自动化读取。
 
 ---
@@ -211,6 +213,7 @@ Beep=1
 TopMost=0
 AutoCheckUpdate=1
 Diagnostics=0
+UpdateMirror=https://cnb.cool/chaotools/NineFlow/-/releases/download/{tag}/{file}
 
 [App]
 ShortcutCreated=1
@@ -219,7 +222,9 @@ ShortcutCreated=1
 - `[Skip] Count` 是固定前缀跳过数，由用户填写；留空或 `0` 表示没有前缀。
 - 本轮实际跳过数 = 固定前缀 + 活动行累计次数的最大值。例如前缀为 5、累计为 9 时，本轮跳过 14 项。
 - `Done` 为累计次数，「重置」会清零但保留固定前缀。
+- 「恢复默认设置」会保留当前行数、`Done`、快捷方式标记和日志，只恢复其余设置。
 - `Diagnostics=1` 开启诊断日志（默认关）；也可在「设置 ▾ → 诊断日志」切换。
+- `UpdateMirror` 是更新包下载镜像模板，留空表示直连 GitHub。
 - 未知的节和键会被保留。
 
 ---

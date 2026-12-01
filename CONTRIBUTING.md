@@ -15,7 +15,7 @@
 
 ```powershell
 dotnet build tests\NineFlow.Tests\NineFlow.Tests.csproj -c Release
-dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll                     # 完整 588 项（556 逻辑 + 32 集成）
+dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll                     # 完整 678 项（646 逻辑 + 32 集成）
 dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll --skip-integration   # 跳过需真实桌面的 32 项
 ```
 
@@ -27,7 +27,7 @@ dotnet build tests\KeyCatcher\KeyCatcher.csproj -c Release
 pwsh -NoProfile -File tools\e2e-v2.ps1
 ```
 
-CI 会在 PR / `main` 上自动运行交付冒烟和 WPF UI e2e，Release 也会等待这些测试通过。
+CI 会在 PR / `main` 上自动运行交付冒烟和 134 项 WPF UI e2e，Release 也会等待这些测试通过。
 
 ## 约定
 

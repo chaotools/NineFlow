@@ -71,6 +71,7 @@ public partial class MainWindow : Window
         TxtSkipKey.ToolTip = UiText.T("tooltip.skipKey");
         TxtSkipCount.ToolTip = UiText.T("tooltip.skipCount");
         BtnReset.ToolTip = UiText.T("tooltip.reset");
+        MiRestoreDefaults.ToolTip = UiText.T("tooltip.restoreDefaults");
 
         // 列表出现滚动条时，列头要让出同样宽度，否则列会和行错开
         RowsScroll.ScrollChanged += (_, _) => SyncListGutter();
@@ -519,6 +520,46 @@ public partial class MainWindow : Window
         if (hotkeyProblems.Count > 0) ShowHotkeyProblem(hotkeyProblems, "status.loadedHotkeyProblem");
         else if (_settings.Notes.Count > 0) SetStatus("note.read", "OrangeBrush", UnwrapNote(_settings.Notes[0]));
         else SetStatus("status.loaded", "GreenBrush");
+    }
+
+    private void RestoreDefaults_Click(object sender, RoutedEventArgs e) => RestoreDefaults();
+
+    private void RestoreDefaults()
+    {
+        if (_closing || _engine.IsRunning || _updateBusy) return;
+
+        CancelKeyCapture(restoreValue: true);
+
+        if (System.Windows.MessageBox.Show(
+                this,
+                UiText.T("dialog.restoreDefaults.text"),
+                UiText.T("dialog.restoreDefaults.title"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        AppSettings defaults = _settings.CreateDefaultCopy();
+        if (!_store.SaveConfig(defaults, out string error))
+        {
+            SetStatus("status.saveFailed", "RedBrush", error);
+            return;
+        }
+
+        _settings = defaults;
+        ApplySettings(_settings);
+        List<string> hotkeyProblems = RegisterHotkeys();
+        Topmost = _settings.TopMost;
+        ApplyDiagnostics(_settings.Diagnostics);
+        RenderProgress(_settings.Slots);
+        RefreshSummary();
+        UpdateAutoSkipLabel();
+        SetRunningState(false);
+
+        if (hotkeyProblems.Count > 0) ShowHotkeyProblem(hotkeyProblems, "status.defaultsRestoredHotkeyProblem");
+        else SetStatus("status.defaultsRestored", "GreenBrush");
     }
 
     private void BtnMenu_Click(object sender, RoutedEventArgs e)
@@ -1076,6 +1117,7 @@ public partial class MainWindow : Window
 
         MiSave.IsEnabled = !running;
         MiLoad.IsEnabled = !running;
+        MiRestoreDefaults.IsEnabled = !running && !_updateBusy;
         BtnReset.IsEnabled = !running;
         MiUpdate.IsEnabled = !running && !_updateBusy;
         MiUpdateMirror.IsEnabled = !running && !_updateBusy;

@@ -192,6 +192,7 @@ internal static class DiagnosticsTests
             AppSettings loaded = store.Load();
             Program.Check("诊断开关已持久化", loaded.Diagnostics);
             Program.Equal("开关持久化不碰进度", 12, loaded.Slots[0].Done);
+            Program.Check("恢复默认关闭诊断", !loaded.CreateDefaultCopy().Diagnostics);
 
             // SaveOptions 单独保存也要带上它
             var options = new AppSettings { Diagnostics = true, Beep = false };

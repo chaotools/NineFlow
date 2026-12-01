@@ -155,6 +155,23 @@ function Get-Text($root, [string]$automationId) {
     return $element.Current.Name
 }
 
+function Get-Value($root, [string]$automationId) {
+    $element = Find-ById $root $automationId
+    if (-not $element) { return "<missing>" }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+        return $pattern.Current.Value
+    }
+    return $element.Current.Name
+}
+
+function Find-GlobalByName([string]$name) {
+    $condition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::NameProperty, $name)
+    return [System.Windows.Automation.AutomationElement]::RootElement.FindFirst(
+        [System.Windows.Automation.TreeScope]::Subtree, $condition)
+}
+
 function Invoke-Element($element) {
     if (-not $element) { throw "自动化元素不存在" }
     $pattern = $null
@@ -252,16 +269,17 @@ function Start-WithHotkey([string]$iniPath, [int]$minimumDone = 1) {
     return $started
 }
 
-function Write-TestIni([string]$path, $rows, [string]$hotkeyOn = "F7", [string]$hotkeyOff = "F8", [string]$hotkeyReset = "F9", [string]$skipCount = "", [string]$skipKey = "Down", [int]$closeToTray = 1) {
+function Write-TestIni([string]$path, $rows, [string]$hotkeyOn = "F7", [string]$hotkeyOff = "F8", [string]$hotkeyReset = "F9", [string]$skipCount = "", [string]$skipKey = "Down", [int]$closeToTray = 1, [int]$topMost = 0, [int]$autoUpdate = 0, [int]$diagnostics = 0, [string]$updateMirror = $null) {
     $lines = @()
     for ($i = 1; $i -le [Math]::Max(2, $rows.Count); $i++) {
-        $row = if ($i -le $rows.Count) { $rows[$i - 1] } else { @{ Enabled = 0; Key = ""; Interval = 1.5; Max = 0 } }
+        $row = if ($i -le $rows.Count) { $rows[$i - 1] } else { @{ Enabled = 0; Key = ""; Interval = 1.5; Max = 0; Done = 0 } }
+        $done = if ($row.ContainsKey("Done")) { $row.Done } else { 0 }
         $lines += "[Slot$i]"
         $lines += "Enabled=$($row.Enabled)"
         $lines += "Key=$($row.Key)"
         $lines += "Interval=$($row.Interval)"
         $lines += "MaxCount=$($row.Max)"
-        $lines += "Done=0"
+        $lines += "Done=$done"
         $lines += ""
     }
     $lines += "[Hotkey]"
@@ -276,9 +294,10 @@ function Write-TestIni([string]$path, $rows, [string]$hotkeyOn = "F7", [string]$
     $lines += "[General]"
     $lines += "CloseToTray=$closeToTray"
     $lines += "Beep=0"
-    $lines += "TopMost=0"
-    $lines += "AutoCheckUpdate=0"
-    $lines += "Diagnostics=0"
+    $lines += "TopMost=$topMost"
+    $lines += "AutoCheckUpdate=$autoUpdate"
+    $lines += "Diagnostics=$diagnostics"
+    if (-not [string]::IsNullOrEmpty($updateMirror)) { $lines += "UpdateMirror=$updateMirror" }
     $lines += ""
     $lines += "[App]"
     $lines += "ShortcutCreated=1"
@@ -356,7 +375,7 @@ try {
         Check "执行摘要可被自动化读取" ($summary -like "*共 2 行*") "实际: $summary"
 
         Open-SettingsMenu $window
-        foreach ($id in @("menu.save", "menu.load", "menu.update", "menu.updateMirror", "menu.beep", "menu.closeToTray", "menu.topMost", "menu.autoUpdate", "menu.diagnostics", "menu.openLog")) {
+        foreach ($id in @("menu.save", "menu.load", "menu.restoreDefaults", "menu.update", "menu.updateMirror", "menu.beep", "menu.closeToTray", "menu.topMost", "menu.autoUpdate", "menu.diagnostics", "menu.openLog")) {
             Check "菜单项 $id 存在" ((Find-GlobalById $id) -ne $null)
         }
         Close-SettingsMenu
@@ -660,6 +679,79 @@ try {
         $cleared = Wait-Until { [string](Read-IniValue $iniPath "General" "UpdateMirror") -eq "" } 4
         Check "清空镜像后恢复直连" $cleared "实际: $(Read-IniValue $iniPath 'General' 'UpdateMirror')"
     }
+    Stop-All
+
+    Write-Output ""
+    Write-Output "== K. 恢复默认设置 =="
+    $customMirror = "https://mirror.example/{tag}/{file}"
+    Write-TestIni $iniPath @(
+        @{ Enabled = 1; Key = "j"; Interval = 0.01; Max = 3; Done = 12 },
+        @{ Enabled = 1; Key = "k"; Interval = 0.02; Max = 4; Done = 8 },
+        @{ Enabled = 1; Key = "Space"; Interval = 0.5; Max = 2; Done = 5 }
+    ) -hotkeyOn "F6" -hotkeyOff "F10" -hotkeyReset "F11" -skipCount "4" -skipKey "Right" -closeToTray 0 -topMost 1 -autoUpdate 0 -diagnostics 1 -updateMirror $customMirror
+    $logDirectory = Join-Path $publishDir "logs"
+    New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
+    $logMarker = Join-Path $logDirectory "restore-defaults-marker.txt"
+    Set-Content -Path $logMarker -Value "keep" -Encoding utf8
+    $diagnosticPath = Join-Path $logDirectory "NineFlow-diagnostics.log"
+    Remove-Item $diagnosticPath -ErrorAction SilentlyContinue
+    $proc = Start-NineFlow
+    $window = Get-MainWindow
+    Check "K 主窗口出现" ($window -ne $null)
+
+    if ($window) {
+        $hwnd = [IntPtr]$window.Current.NativeWindowHandle
+        Check "K 自定义置顶生效" ([E2E]::IsTopMost($hwnd))
+        Check "K 自定义三行配置已加载" ((Find-ById $window "slot3.enabled") -ne $null)
+        Check "K 自定义启动热键回显" ((Get-Value $window "hotkey.start") -eq "F6")
+        Check "K 自定义固定前缀回显" ((Get-Value $window "hotkey.skipcount") -eq "4")
+        Check "K 诊断日志已生成" (Wait-Until { Test-Path $diagnosticPath } 4)
+
+        Open-SettingsMenu $window
+        $restoreItem = Find-GlobalById "menu.restoreDefaults"
+        Check "K 恢复默认菜单可用" ($restoreItem -and $restoreItem.Current.IsEnabled)
+        Invoke-Element $restoreItem
+        Check "K 恢复默认前弹出确认" (Wait-Until { Find-GlobalByName "恢复默认设置" } 4)
+        Invoke-Element (Find-GlobalById "7")
+        Check "K 取消后关闭确认" (Wait-Until { -not (Find-GlobalByName "恢复默认设置") } 4)
+        Check "K 取消后配置不变" ((Read-IniValue $iniPath "Hotkey" "On") -eq "F6")
+
+        Open-SettingsMenu $window
+        Invoke-Element (Find-GlobalById "menu.restoreDefaults")
+        $null = Wait-Until { Find-GlobalByName "恢复默认设置" } 4
+        Invoke-Element (Find-GlobalById "6")
+        Check "K 确认后恢复默认" (Wait-Until { (Read-IniValue $iniPath "Hotkey" "On") -eq "F7" } 5)
+        Check "K 恢复默认状态提示" ((Wait-Status $window "已恢复默认设置") -like "*已恢复默认设置*")
+        Check "K 默认启动热键回显" ((Get-Value $window "hotkey.start") -eq "F7")
+        Check "K 默认停止热键回显" ((Get-Value $window "hotkey.stop") -eq "F8")
+        Check "K 默认重置热键回显" ((Get-Value $window "hotkey.reset") -eq "F9")
+        Check "K 默认跳过键回显" ((Get-Value $window "hotkey.skipkey") -eq "Down")
+        Check "K 默认固定前缀回显" ((Get-Value $window "hotkey.skipcount") -eq "")
+        Check "K 默认第一行按键" ((Read-IniValue $iniPath "Slot1" "Key") -eq "Down")
+        Check "K 默认第一行间隔" ((Read-IniValue $iniPath "Slot1" "Interval") -eq "0.02")
+        Check "K 默认第一行次数" ((Read-IniValue $iniPath "Slot1" "MaxCount") -eq "9")
+        Check "K 默认第二行按键" ((Read-IniValue $iniPath "Slot2" "Key") -eq "Enter")
+        Check "K 第三行仍保留" ((Find-ById $window "slot3.enabled") -ne $null)
+        Check "K 第三行恢复为禁用" ((Read-IniValue $iniPath "Slot3" "Enabled") -eq "0")
+        Check "K 第三行按键恢复为空" ((Read-IniValue $iniPath "Slot3" "Key") -eq "")
+        Check "K 第一行累计进度保留" ((Read-IniValue $iniPath "Slot1" "Done") -eq "12")
+        Check "K 第二行累计进度保留" ((Read-IniValue $iniPath "Slot2" "Done") -eq "8")
+        Check "K 第三行累计进度保留" ((Read-IniValue $iniPath "Slot3" "Done") -eq "5")
+        Check "K 本轮进度清零" ((Get-Text $window "slot1.progress") -eq "0/9")
+        Check "K 默认提示音" ((Read-IniValue $iniPath "General" "Beep") -eq "1")
+        Check "K 默认关闭到托盘" ((Read-IniValue $iniPath "General" "CloseToTray") -eq "1")
+        Check "K 默认不置顶" (Wait-Until { -not [E2E]::IsTopMost($hwnd) } 4)
+        Check "K 默认启动检查更新" ((Read-IniValue $iniPath "General" "AutoCheckUpdate") -eq "1")
+        Check "K 默认关闭诊断" ((Read-IniValue $iniPath "General" "Diagnostics") -eq "0")
+        Check "K 默认更新镜像" ((Read-IniValue $iniPath "General" "UpdateMirror") -eq "https://cnb.cool/chaotools/NineFlow/-/releases/download/{tag}/{file}")
+        Check "K 快捷方式标记保留" ((Read-IniValue $iniPath "App" "ShortcutCreated") -eq "1")
+        Check "K 日志目录标记保留" (Test-Path $logMarker)
+        Check "K 诊断日志文件保留" ((Test-Path $diagnosticPath) -and (Get-Item $diagnosticPath).Length -gt 0)
+        $start = Find-ById $window "button.start"
+        $summary = if ($start) { $start.Current.HelpText } else { "" }
+        Check "K 执行摘要恢复默认" ($summary -like "*Down ×9*" -and $summary -like "*Enter ×9*" -and $summary -notlike "*j ×3*") "实际: $summary"
+    }
+    Stop-All
 }
 finally {
     Stop-All
