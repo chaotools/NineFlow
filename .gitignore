@@ -26,3 +26,9 @@ NineFlow.ini.corrupt-*
 
 # WorkBuddy 项目数据（本地记忆与工作日志，不入库）
 .workbuddy/
+
+# 本地工具临时目录与设计稿（不入库）
+.build-temp/
+.test-tmp/
+.qoder/
+design/
