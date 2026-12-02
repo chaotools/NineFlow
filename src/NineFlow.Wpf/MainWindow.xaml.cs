@@ -25,7 +25,6 @@ public partial class MainWindow : Window
     private const int HotkeyStartId = 0x4E46;
     private const int HotkeyStopId = 0x4E47;
     private const int HotkeyResetId = 0x4E48;
-    private const int HotkeyMassSendId = 0x4E49;
 
     private readonly SettingsStore _store;
     private readonly ClickEngine _engine;
@@ -185,11 +184,6 @@ public partial class MainWindow : Window
         }
 
         _closing = true;
-
-        _massSendPanel?.Close();
-        _massSendPanel = null;
-        _massSend?.Dispose();
-        _massSend = null;
 
         _targetTimer?.Stop();
         _targetTimer = null;
@@ -686,12 +680,6 @@ public partial class MainWindow : Window
         DiagnosticLog.Info("run", "用户请求开始");
         if (_closing || _engine.IsRunning) return;
 
-        if (_massSend?.IsRunning == true)
-        {
-            SetStatus("status.blocked", "RedBrush", UiText.T("masssend.error.massSendRunning"));
-            return;
-        }
-
         CancelKeyCapture(restoreValue: true);
 
         var errors = new List<string>();
@@ -752,61 +740,9 @@ public partial class MainWindow : Window
         SetStatus(problem.Key, problem.Severity == UiProblemSeverity.Warning ? "OrangeBrush" : "RedBrush", problem.Args);
     }
 
-    private MassSendService? _massSend;
-    private MassSendPanel? _massSendPanel;
-
-    /// <summary>F10：群发运行中则停止，否则打开（不抢焦点）面板并开始群发。</summary>
-    private void ToggleMassSend()
-    {
-        if (_closing) return;
-
-        if (_massSend == null) _massSend = new MassSendService();
-        if (_massSend.IsRunning)
-        {
-            _massSend.Stop();
-            return;
-        }
-
-        EnsureMassSendPanel(activate: false);
-        _massSendPanel?.TryStartFromHotkey();
-    }
-
-    private void MassSend_Click(object sender, RoutedEventArgs e)
-    {
-        if (_closing) return;
-
-        EnsureMassSendPanel(activate: true);
-    }
-
-    private void EnsureMassSendPanel(bool activate)
-    {
-        _massSend ??= new MassSendService();
-        if (_massSendPanel == null)
-        {
-            _massSendPanel = new MassSendPanel(MassSendStore.CreateDefault(), _massSend, () => _engine.IsRunning);
-            _massSendPanel.Closed += (_, _) => _massSendPanel = null;
-        }
-
-        if (activate)
-        {
-            _massSendPanel.Show();
-            _massSendPanel.Activate();
-        }
-        else if (!_massSendPanel.IsVisible)
-        {
-            // F10 触发时不抢走企业微信的焦点
-            _massSendPanel.ShowActivated = false;
-            _massSendPanel.Show();
-            _massSendPanel.ShowActivated = true;
-        }
-    }
-
     private void StopClicking()
     {
         if (_closing) return;
-
-        // F8 兼任群发急停：不管连点是否在跑，先把群发停了
-        _massSend?.Stop();
 
         if (!_engine.IsRunning) return;
 
@@ -870,7 +806,6 @@ public partial class MainWindow : Window
         RegisterHotkey(HotkeyStartId, TxtHotkeyOn.Text, UiText.T("label.start"), StartClicking, problems);
         RegisterHotkey(HotkeyStopId, TxtHotkeyOff.Text, UiText.T("label.stop"), StopClicking, problems);
         RegisterHotkey(HotkeyResetId, TxtHotkeyReset.Text, UiText.T("label.reset"), ResetProgress, problems);
-        RegisterHotkey(HotkeyMassSendId, "F10", UiText.T("masssend.menu"), ToggleMassSend, problems);
 
         return problems;
     }
