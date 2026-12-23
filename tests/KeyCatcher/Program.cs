@@ -79,6 +79,13 @@ internal static class Program
             Text = "按键捕获中…",
         });
 
+        form.KeyPreview = true;
+        form.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode is Keys.J or Keys.K or Keys.F24)
+                File.AppendAllText(_logPath, "received=" + e.KeyValue + ";");
+        };
+
         form.Shown += (_, _) =>
         {
             _proc = HookCallback;
@@ -103,6 +110,7 @@ internal static class Program
         if (nCode >= 0 && (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN))
         {
             var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+            if (info.vkCode is not (74 or 75 or 118 or 119 or 120 or 135) && (info.flags & 0x10) == 0) return CallNextHookEx(_hook, nCode, wParam, lParam);
             try
             {
                 File.AppendAllText(_logPath, "vk=" + info.vkCode + ";");

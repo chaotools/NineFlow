@@ -82,7 +82,9 @@ internal static class IntegrationTests
         capture.Captured += text => captured = text;
         capture.Cancelled += reason => cancelled = reason;
 
-        Program.Check("按键捕获可以装上钩子", capture.Start());
+        bool ready = GetForegroundWindow() == form.Handle && capture.Start();
+        Program.Check("按键捕获可以装上钩子", ready);
+        if (!ready) return;
 
         // Ctrl 按下 → A 按下 → 抬起。捕获期间这些都会被钩子吞掉。
         keybd_event(0x11, 0, 0, UIntPtr.Zero);
@@ -191,6 +193,9 @@ internal static class IntegrationTests
             Application.DoEvents();
             Program.Equal("换注册失败后旧热键仍然可用", 2, fired);
 
+            Program.Check("整组交换热键", registry.TryReplaceGroup(
+                [(9001, other!, () => fired++), (9003, definition, () => { })], out _)
+                && registry.ActiveKey(9001) == "F14" && registry.ActiveKey(9003) == "F13");
             registry.Unregister(9001);
             registry.Unregister(9003);
         }

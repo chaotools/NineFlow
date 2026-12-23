@@ -8,6 +8,15 @@ namespace NineFlow.Core;
 /// </summary>
 public static class WindowsDesktop
 {
+    public static IntPtr LayoutOf(IntPtr window) =>
+        NativeMethods.GetKeyboardLayout(NativeMethods.GetWindowThreadProcessId(window, out _));
+
+    public static bool CursorBelongsTo(int pid) => pid > 0 &&
+        NativeMethods.GetCursorPos(out var point) && GetWindowProcessId(NativeMethods.WindowFromPoint(point)) == pid;
+
+    public static bool ModifierDown() => new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }
+        .Any(vk => NativeMethods.GetAsyncKeyState(vk) < 0);
+
     public static IntPtr GetForegroundWindow() => NativeMethods.GetForegroundWindow();
 
     public static bool IsWindow(IntPtr window) => window != IntPtr.Zero && NativeMethods.IsWindow(window);

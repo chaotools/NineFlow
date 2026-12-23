@@ -31,6 +31,7 @@ public static class SendSpec
         error = string.Empty;
 
         string s = (text ?? string.Empty).Trim();
+        if (s.Length > 4096) { error = "按键文本不能超过 4096 个字符"; return false; }
         if (s.Length == 0)
         {
             error = "按键不能为空";

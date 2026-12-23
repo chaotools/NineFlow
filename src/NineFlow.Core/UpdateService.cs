@@ -123,7 +123,11 @@ public static class UpdateService
     {
         error = string.Empty;
 
-        // 发布信息里带摘要时，哈希必须一致；没带（旧发布）则退回大小 + 版本号校验
+        if (release.Sha256?.Length != 64 || release.Size is <= 0 or > MaxDownloadBytes)
+        {
+            error = "发布摘要或大小缺失，请从 GitHub Releases 手动下载。";
+            return false;
+        }
         if (release.Sha256 is { Length: > 0 } expectedSha256 && !DigestMatches(expectedSha256, actualSha256))
         {
             error = "更新包 SHA-256 与发布信息不一致，已拒绝安装（文件可能被篡改或下载不完整）。";
@@ -137,7 +141,7 @@ public static class UpdateService
         }
 
         if (!Version.TryParse(fileVersion, out Version? parsed) ||
-            Normalize(parsed) < Normalize(release.Version))
+            Normalize(parsed) != Normalize(release.Version))
         {
             error = "下载的文件不是预期版本，可能被替换或下载不完整。";
             return false;
@@ -303,7 +307,10 @@ public static class UpdateService
             Uri? downloadUrl = null;
             long size = 0;
             string? sha256 = null;
-            bool hasFallback = false;
+            if (releaseVersion <= current)
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, current, null, null);
+            int best = 0;
+            bool ambiguous = false;
 
             if (root.TryGetProperty("assets", out JsonElement assets) && assets.ValueKind == JsonValueKind.Array)
             {
@@ -342,28 +349,21 @@ public static class UpdateService
                         ? parsedSize
                         : 0;
 
-                    // 优先采用 NineFlow 命名的 exe（自动发布的约定），没有就退回任意 exe：
-                    // 手动发版把文件命名成「九序-1.2.0.exe」也不会让自动更新静默失效
-                    bool preferred = name.StartsWith("NineFlow", StringComparison.OrdinalIgnoreCase);
-                    if (preferred)
-                    {
-                        assetName = name;
-                        downloadUrl = uri;
-                        sha256 = assetSha256;
-                        size = assetSize;
-                        break;
-                    }
-
-                    if (!hasFallback)
-                    {
-                        hasFallback = true;
-                        assetName = name;
-                        downloadUrl = uri;
-                        sha256 = assetSha256;
-                        size = assetSize;
-                    }
+                    int rank = name.Equals($"NineFlow-v{releaseVersion}.exe", StringComparison.OrdinalIgnoreCase) ? 2
+                        : name == $"九序-{releaseVersion}.exe" ? 1 : 0;
+                    if (rank == 0 || rank < best) continue;
+                    if (rank == best) { ambiguous = true; continue; }
+                    best = rank;
+                    ambiguous = false;
+                    assetName = name;
+                    downloadUrl = uri;
+                    sha256 = assetSha256;
+                    size = assetSize;
                 }
             }
+            if (ambiguous || sha256 == null || size is <= 0 or > MaxDownloadBytes)
+                return new UpdateCheckResult(UpdateCheckStatus.Failed, current, null,
+                    "无法唯一确认更新包、大小或 SHA-256，请从 GitHub Releases 手动下载。");
 
             if (downloadUrl == null)
             {

@@ -3,6 +3,15 @@ name: ui-tests
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: false
+    outputs:
+      digest:
+        value: ${{ jobs.wpf-e2e.outputs.digest }}
+      commit:
+        value: ${{ jobs.wpf-e2e.outputs.commit }}
 
 permissions:
   contents: read
@@ -11,9 +20,14 @@ jobs:
   wpf-e2e:
     runs-on: windows-latest
     timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.identity.outputs.digest }}
+      commit: ${{ steps.identity.outputs.commit }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit || github.sha }}
 
       - name: 安装 .NET 10
         uses: actions/setup-dotnet@v6
@@ -22,6 +36,13 @@ jobs:
 
       - name: 发布单文件 exe
         run: dotnet publish src/NineFlow.Wpf/NineFlow.Wpf.csproj -c Release -o publish
+
+      - name: 记录测试产物
+        id: identity
+        shell: pwsh
+        run: |
+          "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+          "digest=$((Get-FileHash publish/NineFlow.exe).Hash)" >> $env:GITHUB_OUTPUT
 
       - name: 编译按键捕获工具
         run: dotnet build tests/KeyCatcher/KeyCatcher.csproj -c Release
@@ -46,12 +67,19 @@ jobs:
           -KeyCatcherExe "${{ github.workspace }}\tests\KeyCatcher\bin\Release\net10.0-windows\KeyCatcher.exe"
           -WorkDir "${{ github.workspace }}\artifacts\e2e-v2"
 
+      - name: 上传已测试文件
+        uses: actions/upload-artifact@v7
+        with:
+          name: NineFlow-exe
+          path: publish/NineFlow.exe
+          if-no-files-found: error
+
       - name: 上传测试日志
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: NineFlow-ui-test-logs
           path: |
-            artifacts/e2e-v2/*.log
+            artifacts/e2e-v2/**/*.log
             artifacts/delivery/*.log
           if-no-files-found: ignore

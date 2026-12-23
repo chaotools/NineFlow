@@ -126,15 +126,8 @@ function Check([string]$name, [bool]$condition, [string]$detail = "") {
     else { $script:fail++; Write-Output "  FAIL $name $detail" }
 }
 
-function Stop-All {
-    Get-Process -Name KeyCatcher -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Get-Process -Name NineFlow -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Get-Process -Name "九序" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Get-CimInstance Win32_Process |
-        Where-Object { $_.Name -eq "dotnet.exe" -and $_.CommandLine -like "*NineFlow.dll*" -and $_.ProcessId -ne $PID } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Start-Sleep -Milliseconds 800
-}
+. "$PSScriptRoot/TestWorkspace.ps1"
+function Stop-All { Stop-NineFlowTestProcesses }
 
 function Find-ById($root, [string]$automationId) {
     $condition = New-Object System.Windows.Automation.PropertyCondition(
@@ -213,7 +206,7 @@ function Get-MainWindow([int]$timeoutSeconds = 15) {
         $root = [System.Windows.Automation.AutomationElement]::RootElement
         $windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
         foreach ($w in $windows) {
-            if ($w.Current.Name -like "九序 · *" -and (Find-ById $w "status.state")) { return $w }
+            if ($w.Current.ProcessId -eq $proc.Id -and $w.Current.Name -like "九序 · *" -and (Find-ById $w "status.state")) { return $w }
         }
         return $null
     } $timeoutSeconds
@@ -221,7 +214,7 @@ function Get-MainWindow([int]$timeoutSeconds = 15) {
     $root = [System.Windows.Automation.AutomationElement]::RootElement
     $windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
     foreach ($w in $windows) {
-        if ($w.Current.Name -like "九序 · *" -and (Find-ById $w "status.state")) { return $w }
+        if ($w.Current.ProcessId -eq $proc.Id -and $w.Current.Name -like "九序 · *" -and (Find-ById $w "status.state")) { return $w }
     }
     return $null
 }
@@ -312,6 +305,7 @@ function Start-NineFlow {
     $startInfo.UseShellExecute = $false
     $process = [System.Diagnostics.Process]::Start($startInfo)
     if (-not $process) { throw "无法启动 $ExePath" }
+    $script:ownedProcesses.Add($process)
     return $process
 }
 
@@ -324,33 +318,29 @@ function Start-KeyCatcher([string]$logPath) {
     $startInfo.UseShellExecute = $false
     $process = [System.Diagnostics.Process]::Start($startInfo)
     if (-not $process) { throw "无法启动 KeyCatcher" }
+    $script:ownedProcesses.Add($process)
     $ready = Wait-Until { (Test-Path $logPath) -and ((Get-Content $logPath -Raw) -like "*READY*") } 10
     return @{ Process = $process; LogPath = $logPath; Ready = $ready }
 }
 
 function Activate-Target($catcher) {
+    if (-not $catcher.Ready) { throw "目标未就绪" }
     $catcher.Process.Refresh()
-    if ($catcher.Process.HasExited) { return $false }
+    if ($catcher.Process.HasExited) { throw "目标已退出" }
     $hwnd = [E2E]::FindMainWindow($catcher.Process.Id)
     for ($attempt = 0; $attempt -lt 3; $attempt++) {
         $forced = [E2E]::ForceForeground($hwnd)
         Start-Sleep -Milliseconds 600
         if ($forced -and ([E2E]::ForegroundProcessId() -eq $catcher.Process.Id)) { return $true }
     }
-    return $false
+    throw "未获得测试前台窗口"
 }
 
-if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null }
-$publishDir = Split-Path -Parent $ExePath
-$iniPath = Join-Path $publishDir "NineFlow.ini"
-
-Write-Output "== 准备：清空进程与配置 =="
-Stop-All
-Remove-Item $iniPath -ErrorAction SilentlyContinue
-Check "被测 exe 存在" (Test-Path $ExePath)
-Check "按键捕获工具存在" (Test-Path $KeyCatcherExe)
-if (-not (Test-Path $ExePath)) { throw "找不到被测 exe：$ExePath" }
-if (-not (Test-Path $KeyCatcherExe)) { throw "找不到 KeyCatcher：$KeyCatcherExe" }
+if (-not (Test-Path -LiteralPath $KeyCatcherExe -PathType Leaf)) { throw "找不到 KeyCatcher" }
+$WorkDir = New-NineFlowTestWorkspace $ExePath $WorkDir
+$publishDir = $WorkDir
+$ExePath = Join-Path $WorkDir (Split-Path -Leaf $ExePath)
+$iniPath = Join-Path $WorkDir "NineFlow.ini"
 
 try {
     Write-Output ""
@@ -417,6 +407,7 @@ try {
         $jCount = ([regex]::Matches($captured, "vk=74;")).Count
         $kCount = ([regex]::Matches($captured, "vk=75;")).Count
         $f7Count = ([regex]::Matches($captured, "vk=118;")).Count
+        Check "接收窗口实际收到三次 j" (([regex]::Matches($captured, "received=74;")).Count -eq 3)
         Check "勾选行发送了 3 次 j" ($jCount -eq 3) "实际 $jCount 次，内容: [$captured]"
         Check "未勾选行一次都没发送" ($kCount -eq 0) "实际 $kCount 次"
         Check "除启动热键外没有多余的按键" ((([regex]::Matches($captured, "vk=")).Count - $f7Count) -eq 3) "内容: [$captured]"
@@ -542,7 +533,7 @@ try {
 
     Write-Output ""
     Write-Output "== G. F9 重置进度 =="
-    Write-TestIni $iniPath @(@{ Enabled = 1; Key = "F24"; Interval = 0.01; Max = 1 })
+    Write-TestIni $iniPath @(@{ Enabled = 1; Key = "F24"; Interval = 0.01; Max = 1 }) -closeToTray 0 -skipCount "5"
     $proc = Start-NineFlow
     $window = Get-MainWindow
     Check "G 主窗口出现" ($window -ne $null)
@@ -561,6 +552,12 @@ try {
         $reset = Wait-Until { (Read-IniValue $iniPath "Slot1" "Done") -eq "0" } 5
         Check "F9 重置进度" $reset "实际进度: $(Read-IniValue $iniPath 'Slot1' 'Done')"
         Check "G 重置后进度为 0" ((Read-IniValue $iniPath "Slot1" "Done") -eq "0")
+        $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+        if (-not $proc.WaitForExit(8000)) { throw '正常退出超时' }
+        $proc = Start-NineFlow
+        $window = Get-MainWindow
+        Check "G 正常退出重启仍为零" ($window -and (Read-IniValue $iniPath "Slot1" "Done") -eq "0")
+        Check "G 仍保留前缀" ((Get-Value $window "hotkey.skipcount") -eq "5")
     }
     Stop-All
 
@@ -582,6 +579,30 @@ try {
     Stop-All
 
     Write-Output ""
+    Write-Output "== H2. 删除首行后保留对应累计值 =="
+    Write-TestIni $iniPath @(
+        @{ Enabled = 1; Key = "F22"; Interval = 0.02; Max = 1; Done = 0 },
+        @{ Enabled = 1; Key = "F23"; Interval = 0.02; Max = 1; Done = 2 },
+        @{ Enabled = 1; Key = "F24"; Interval = 0.02; Max = 1; Done = 3 }
+    ) -closeToTray 0
+    $proc = Start-NineFlow
+    $window = Get-MainWindow
+    if (-not $window) { throw "H2 窗口未就绪" }
+    Invoke-Button $window "slot1.delete"
+    if (-not (Wait-Until { -not (Find-ById $window "slot3.enabled") } 4)) { throw "首行删除失败" }
+    Open-SettingsMenu $window
+    Invoke-Element (Find-GlobalById "menu.save")
+    Check "H2 配置已重排" (Wait-Until { (Read-IniValue $iniPath "Slot1" "Key") -eq "F23" } 4)
+    $catcher = Start-KeyCatcher (Join-Path $WorkDir "target-h.log")
+    $null = Activate-Target $catcher
+    foreach ($expected in 3,4) {
+        [E2E]::Tap(0x76)
+        Check "H2 第一行累计 $expected" (Wait-Until { [int](Read-IniValue $iniPath "Slot1" "Done") -eq $expected } 5)
+        Check "H2 第二行累计" ([int](Read-IniValue $iniPath "Slot2" "Done") -eq ($expected + 1))
+    }
+    Check "H2 第三行不残留" ($null -eq (Read-IniValue $iniPath "Slot3" "Key"))
+    Stop-All
+
     Write-Output "== I. 前台切换后自动停止，避免误发 =="
     Write-TestIni $iniPath @(@{ Enabled = 1; Key = "F24"; Interval = 0.02; Max = 0 })
     $proc = Start-NineFlow

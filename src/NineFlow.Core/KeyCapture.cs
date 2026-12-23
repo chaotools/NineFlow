@@ -34,6 +34,9 @@ public sealed class KeyCapture : IDisposable
     private IntPtr _hook = IntPtr.Zero;
     private Timer? _timer;
     private uint _modifiers;
+    private int _generation;
+    public int Generation => Volatile.Read(ref _generation);
+    public event Action<int, string?, string?>? Finished;
 
     public KeyCapture(int timeoutMs = DefaultTimeoutMs) => _timeoutMs = Math.Max(0, timeoutMs);
 
@@ -53,6 +56,7 @@ public sealed class KeyCapture : IDisposable
             if (_hook != IntPtr.Zero) return true;
 
             _modifiers = 0;
+            int generation = ++_generation;
             _proc = HookCallback;
             _hook = NativeMethods.SetWindowsHookEx(
                 NativeMethods.WH_KEYBOARD_LL, _proc, NativeMethods.GetModuleHandle(null), 0);
@@ -65,7 +69,7 @@ public sealed class KeyCapture : IDisposable
 
             if (_timeoutMs > 0)
             {
-                _timer = new Timer(_ => Finish(null, UiText.T("capture.timeout")), null, _timeoutMs, Timeout.Infinite);
+                _timer = new Timer(_ => Finish(null, UiText.T("capture.timeout"), generation), null, _timeoutMs, Timeout.Infinite);
             }
 
             return true;
@@ -75,7 +79,7 @@ public sealed class KeyCapture : IDisposable
     /// <summary>卸掉钩子，不触发任何事件（切换界面状态、开始连点前调用）。</summary>
     public void Stop()
     {
-        lock (_gate) ReleaseLocked();
+        lock (_gate) { ++_generation; ReleaseLocked(); }
     }
 
     public void Dispose()
@@ -100,6 +104,13 @@ public sealed class KeyCapture : IDisposable
             char key = (char)virtualKey;
             text = Prefix(modifiers)
                 + (char.IsAsciiDigit(key) ? key.ToString() : char.ToUpperInvariant(key).ToString());
+            return true;
+        }
+
+        if (virtualKey is >= 0x60 and <= 0x6F or >= 0xA6 and <= 0xB7 &&
+            KeyNames.TryGetDisplayName(virtualKey, out string physical))
+        {
+            text = Prefix(modifiers) + physical;
             return true;
         }
 
@@ -177,14 +188,18 @@ public sealed class KeyCapture : IDisposable
     }
 
     /// <summary>结束本轮捕获并派发事件；同一轮只会派发一次。</summary>
-    private void Finish(string? captured, string? reason)
+    private void Finish(string? captured, string? reason, int? expected = null)
     {
+        int generation;
         lock (_gate)
         {
+            generation = _generation;
+            if (expected.HasValue && expected != generation) return;
             if (_hook == IntPtr.Zero) return; // 已经被 Stop 或前一个按键结束了
             ReleaseLocked();
         }
 
+        Finished?.Invoke(generation, captured, reason);
         if (captured != null) Captured?.Invoke(captured);
         else Cancelled?.Invoke(reason);
     }
@@ -237,5 +252,5 @@ public sealed class KeyCapture : IDisposable
 
     /// <summary>+ ^ ! # 本身就是修饰符前缀，单独作按键时必须写成 {+} 这种形式。</summary>
     private static string WrapIfModifierLike(char c) =>
-        c is '+' or '^' or '!' or '#' ? "{" + c + "}" : c.ToString();
+        c is '+' or '^' or '!' or '#' or ',' or '|' or '~' ? "{" + c + "}" : c.ToString();
 }

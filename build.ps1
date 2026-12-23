@@ -73,12 +73,16 @@ if ($NoPublish) {
 Write-Host ""
 Write-Host "== 4/4 发布单文件 exe ==" -ForegroundColor Cyan
 $publishDir = Join-Path $root "publish"
-if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
-
-& $dotnet publish (Join-Path $root "src\NineFlow.Wpf\NineFlow.Wpf.csproj") -c $Configuration -o $publishDir
+$null = New-Item -ItemType Directory -Force -Path $publishDir
+$stage = Join-Path $root ('artifacts/build-' + [guid]::NewGuid().ToString('N'))
+& $dotnet publish (Join-Path $root "src\NineFlow.Wpf\NineFlow.Wpf.csproj") -c $Configuration -o $stage
 if ($LASTEXITCODE -ne 0) { throw "publish 失败" }
 
 $exe = Join-Path $publishDir "NineFlow.exe"
+$candidate = Join-Path $stage 'NineFlow.exe'
+if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { throw '缺少发布文件' }
+if (Test-Path -LiteralPath $exe) { [IO.File]::Replace($candidate, $exe, "$stage/previous.exe") }
+else { [IO.File]::Move($candidate, $exe) }
 if (-not (Test-Path $exe)) { throw "没有生成 $exe" }
 
 $sizeMb = [Math]::Round((Get-Item $exe).Length / 1MB, 1)

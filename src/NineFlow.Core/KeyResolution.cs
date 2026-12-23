@@ -16,7 +16,7 @@ internal static class KeyResolution
         out ushort virtualKey,
         out bool extended,
         out uint modifiers,
-        out char? unicode)
+        out char? unicode, IntPtr? layout = null)
     {
         uint mods = token.Modifiers;
         ushort vk;
@@ -25,7 +25,7 @@ internal static class KeyResolution
 
         if (token.IsCharacter)
         {
-            short scan = NativeMethods.VkKeyScanEx(token.Character, NativeMethods.GetKeyboardLayout(0));
+            short scan = token.UnicodeOnly ? (short)-1 : NativeMethods.VkKeyScanEx(token.Character, layout ?? NativeMethods.GetKeyboardLayout(0));
 
             if (scan != -1)
             {
@@ -54,6 +54,13 @@ internal static class KeyResolution
         extended = ext;
         modifiers = mods;
         unicode = uni;
+    }
+
+    public static SendToken Freeze(SendToken token, IntPtr layout)
+    {
+        if (!token.IsCharacter) return token;
+        Resolve(token, out ushort vk, out bool ext, out uint mods, out char? unicode, layout);
+        return unicode.HasValue ? SendToken.ForUnicode(unicode.Value, mods) : SendToken.ForKey(vk, ext, mods);
     }
 
     /// <summary>解析成真实按键（有虚拟键码、没有退回 Unicode）；用于比较两个动作是否是同一个键。</summary>

@@ -42,9 +42,11 @@ public sealed class SlotState
     public int EffectivePeriodMs =>
         Math.Max(MinPeriodMs, (int)Math.Round(ClampInterval(Interval) * 1000d, MidpointRounding.AwayFromZero));
 
-    public SlotState Clone() => new()
+    public SlotState Clone() => WithIndex(Index);
+
+    public SlotState WithIndex(int index) => new()
     {
-        Index = Index,
+        Index = index,
         Enabled = Enabled,
         Key = Key,
         Interval = Interval,

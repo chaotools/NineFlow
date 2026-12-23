@@ -35,7 +35,7 @@ public sealed record StartRequest(
     string? SkipKey = null,
     string? SkipCount = null,
     bool TargetUsable = true,
-    string? ResetHotkey = null);
+    string? ResetHotkey = null, IntPtr? Layout = null);
 
 /// <summary>
 /// 校验通过后的执行计划：按键在计划阶段就解析成动作，引擎拿到直接发，不再二次解析。
@@ -54,6 +54,7 @@ public sealed class StartPlan
             throw new ArgumentException("每个参与发送的行都必须有一份已解析的按键。", nameof(tokens));
         }
 
+        if (skipCount > 0 && skipTokens is not { Count: > 0 }) throw new ArgumentException("缺少跳过键");
         Slots = slots;
         Tokens = tokens;
         SkipTokens = skipTokens;

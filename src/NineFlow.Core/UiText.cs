@@ -53,7 +53,7 @@ public static class UiText
         ["menu.captureKey"] = "按下要用的键…",
         ["capture.hint"] = "请按下要用的键…（Esc 取消）",
         ["capture.timeout"] = "等待按键超时，已取消",
-        ["capture.failed"] = "无法开始录键（键盘钩子装不上，可能被安全软件拦了），请手动填写按键",
+        ["capture.failed"] = "无法开始录键（键盘钩子装不上，可能被安全软件拦了），可在 NineFlow.ini 中设置按键",
 
         ["button.save"] = "保存配置",
         ["button.load"] = "读取配置",
@@ -98,7 +98,7 @@ public static class UiText
         ["status.shortcutCreated"] = "状态：已在桌面创建快捷方式，以后点它启动即可。",
         ["status.resetWhileRunning"] = "状态：正在连点，不能重置进度。请先按 {0} 停止。",
         ["status.capturing"] = "状态：等待按键…直接按下要用的键，按 Esc 取消。",
-        ["status.keyCaptured"] = "状态：已录入 {0}。也可以按 ^a / Ctrl+A 这类写法自己改。",
+        ["status.keyCaptured"] = "状态：已录入 {0}。复杂序列可在 NineFlow.ini 中设置。",
         ["status.captureFailed"] = "状态：{0}",
         ["status.noActive"] = "状态：没有启用的按键。请至少勾选一行并填写组合按键。",
         ["status.noTarget"] = "状态：还没有选择目标窗口。请先点一下要接收按键的窗口（例如微信），再按 {0} 开始。",
@@ -106,6 +106,9 @@ public static class UiText
         ["status.targetLost"] = "目标窗口“{0}”已关闭，已停止发送。请重新选择目标窗口后再开始。",
         ["status.badSkipCount"] = "状态：固定前缀“{0}”不是整数；留空为 0。",
         ["status.keyInvalid"] = "状态：第 {0} 行按键“{1}”无效：{2}",
+        ["status.countLimit"] = "累计次数已达上限，请核对后重置进度。",
+        ["status.partialRun"] = "已停止，各行执行次数不同，请核对最后一项再续点。",
+        ["status.skipMissing"] = "需要跳过项目，请先设置跳过键。",
         ["status.skipInvalid"] = "状态：跳过键“{0}”无效：{1}",
 
         ["status.checkingUpdate"] = "状态：正在检查更新…",

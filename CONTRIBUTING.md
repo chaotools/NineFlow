@@ -15,9 +15,11 @@
 
 ```powershell
 dotnet build tests\NineFlow.Tests\NineFlow.Tests.csproj -c Release
-dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll                     # 完整 678 项（646 逻辑 + 32 集成）
-dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll --skip-integration   # 跳过需真实桌面的 32 项
+dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll                     # 完整 709 项（676 逻辑 + 33 集成）
+dotnet tests\NineFlow.Tests\bin\Release\net10.0-windows\NineFlow.Tests.dll --skip-integration   # 跳过需真实桌面的 33 项
 ```
+
+请在隔离的交互式桌面运行完整测试，避免真实输入影响其他程序。桌面脚本使用独立副本，发现已有实例即退出。
 
 发布版 UI 测试（需要管理员 PowerShell）：
 
@@ -27,7 +29,7 @@ dotnet build tests\KeyCatcher\KeyCatcher.csproj -c Release
 pwsh -NoProfile -File tools\e2e-v2.ps1
 ```
 
-CI 会在 PR / `main` 上自动运行交付冒烟和 134 项 WPF UI e2e，Release 也会等待这些测试通过。
+CI 会在 PR / `main` 上自动运行交付冒烟和 WPF UI e2e，Release 也会等待这些测试通过。
 
 ## 约定
 
@@ -46,6 +48,8 @@ CI 会在 PR / `main` 上自动运行交付冒烟和 134 项 WPF UI e2e，Releas
 - `v*` 标签禁止删除和移动
 
 ## 发版流程
+
+手动触发 release 默认仅验证。选择目标标签后，工作流按同一提交运行测试，核对 UI 测试产物的 SHA-256。取消仅验证才会创建发布。
 
 1. 修改 `CHANGELOG.md`，把 `[Unreleased]` 内容整理到新版本小节
 2. 更新 `src/NineFlow.Wpf/NineFlow.Wpf.csproj` 里的版本号（`Version` / `FileVersion` / `AssemblyVersion`）

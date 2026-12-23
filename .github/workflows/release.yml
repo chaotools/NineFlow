@@ -6,6 +6,10 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: 仅验证，不创建发布
+        type: boolean
+        default: true
       tag:
         description: '要发布已有的标签（例如 v1.1.4）'
         required: false
@@ -14,14 +18,11 @@ permissions:
   contents: read
 
 jobs:
-  ui-tests:
-    uses: ./.github/workflows/ui-tests.yml
-
-  release:
-    needs: ui-tests
+  prepare:
     runs-on: windows-latest
-    permissions:
-      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
     steps:
       - name: 校验发布标签
         id: tag
@@ -40,6 +41,23 @@ jobs:
         with:
           ref: refs/tags/${{ steps.tag.outputs.tag }}
 
+      - id: resolve
+        shell: pwsh
+        run: '"sha=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT'
+
+  ui-tests:
+    needs: prepare
+    uses: ./.github/workflows/ui-tests.yml
+    with:
+      commit: ${{ needs.prepare.outputs.sha }}
+
+  release:
+    needs: [prepare, ui-tests]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
       - name: 安装 .NET 10
         uses: actions/setup-dotnet@v6
         with:
@@ -48,7 +66,7 @@ jobs:
       - name: 校验版本号与标签一致
         shell: pwsh
         env:
-          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           $tag = $env:RELEASE_TAG
           $version = $tag.Substring(1)
@@ -57,7 +75,10 @@ jobs:
           if ($declared -ne $version) {
             throw "csproj 版本 $declared 与标签 $tag 不一致，请先更新版本号再打标签"
           }
-          Write-Host "版本校验通过：$version"
+          foreach ($field in 'FileVersion','AssemblyVersion') {
+            $actual = @($project.Project.PropertyGroup.$field | Where-Object { $_ })[0]
+            if ($actual -ne "$version.0") { throw "$field 不匹配" }
+          }
 
       - name: 编译
         run: dotnet build tests/NineFlow.Tests/NineFlow.Tests.csproj -c Release
@@ -65,13 +86,25 @@ jobs:
       - name: 运行逻辑测试
         run: dotnet tests/NineFlow.Tests/bin/Release/net10.0-windows/NineFlow.Tests.dll --skip-integration
 
-      - name: 发布单文件 exe
-        run: dotnet publish src/NineFlow.Wpf/NineFlow.Wpf.csproj -c Release -o publish
+      - uses: actions/download-artifact@v8
+        with:
+          name: NineFlow-exe
+          path: publish
+
+      - name: 核验 UI 实测产物
+        shell: pwsh
+        env:
+          EXPECTED_HASH: ${{ needs.ui-tests.outputs.digest }}
+          TESTED_COMMIT: ${{ needs.ui-tests.outputs.commit }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:TESTED_COMMIT) { throw '测试提交不一致' }
+          if ((Get-FileHash publish/NineFlow.exe).Hash -ne $env:EXPECTED_HASH) { throw '产物摘要不一致' }
+          Write-Host "Verified $env:TESTED_COMMIT $env:EXPECTED_HASH"
 
       - name: 准备发布资产
         shell: pwsh
         env:
-          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           $tag = $env:RELEASE_TAG
           Copy-Item 'publish/NineFlow.exe' "NineFlow-$tag.exe"
@@ -80,16 +113,21 @@ jobs:
           Get-ChildItem "NineFlow-$tag.exe", 'NineFlow-UserGuide-zh.md', 'NineFlow-Preview.png' | Select-Object Name, Length
 
       - name: 创建 GitHub Release
+        if: github.event_name == 'push' || !inputs.verify_only
         # GITHUB_TOKEN 创建的 Release 不会再次触发工作流，使用 PAT 触发 winget。
         env:
           GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
-          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         shell: pwsh
         run: |
           $tag = $env:RELEASE_TAG
-          $existing = gh release view $tag --json url 2>$null
+          $existing = gh release view $tag --json assets 2>$null
           if ($LASTEXITCODE -eq 0) {
-            Write-Host "Release $tag 已存在，跳过创建"
+            $assets = ($existing | ConvertFrom-Json).assets
+            foreach ($file in "NineFlow-$tag.exe",'NineFlow-UserGuide-zh.md','NineFlow-Preview.png') {
+              $asset = $assets | Where-Object name -eq $file
+              if ($asset.digest -ne "sha256:$((Get-FileHash $file).Hash)") { throw "已有发布资产不匹配 $file" }
+            }
           } else {
             gh release create $tag "NineFlow-$tag.exe" 'NineFlow-UserGuide-zh.md' 'NineFlow-Preview.png' --title "九序 / NineFlow $tag" --generate-notes
           }

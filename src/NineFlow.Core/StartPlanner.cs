@@ -40,6 +40,8 @@ public static class StartPlanner
                 return null;
             }
 
+            if (request.Layout is { } layout) parsed = parsed.Select(x => KeyResolution.Freeze(x, layout)).ToList();
+
             // 撞上自己的全局热键：RegisterHotKey 会在系统输入流这层把键截走，
             // 目标窗口收不到；撞上停止热键还会把正在跑的任务自己停掉。
             if (stopHotkey != null && KeyConflict.Contains(parsed, stopHotkey))
@@ -80,6 +82,7 @@ public static class StartPlanner
                 return null;
             }
 
+            if (request.Layout is { } layout) parsedSkip = parsedSkip.Select(x => KeyResolution.Freeze(x, layout)).ToList();
             if (stopHotkey != null && KeyConflict.Contains(parsedSkip, stopHotkey))
             {
                 problem = UiProblem.Error(
@@ -124,6 +127,12 @@ public static class StartPlanner
         }
 
         int skipCount = ClickSession.ResolveSkipCount(request.Slots, skipPrefix);
+
+        if (skipCount > 0 && skipTokens == null)
+        {
+            problem = UiProblem.Warn("status.skipMissing");
+            return null;
+        }
 
         if (!request.TargetUsable)
         {

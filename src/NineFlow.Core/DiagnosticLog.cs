@@ -75,7 +75,7 @@ public sealed class DiagnosticLog
         try
         {
             System.IO.Directory.CreateDirectory(candidate);
-            string probe = Path.Combine(candidate, ".write-probe");
+            string probe = Path.Combine(candidate, ".write-probe-" + Guid.NewGuid().ToString("N"));
             File.WriteAllText(probe, "probe");
             File.Delete(probe);
             return candidate;
@@ -106,7 +106,7 @@ public sealed class DiagnosticLog
     {
         lock (_gate)
         {
-            if (_enabled) return;
+            if (_enabled && !_broken) return;
             if (_filePath == null)
             {
                 // 没先 Configure 也能用：退回 %LOCALAPPDATA%，保证开关永远可用
@@ -200,7 +200,7 @@ public sealed class DiagnosticLog
 
     private static string AppVersion()
     {
-        Version version = typeof(DiagnosticLog).Assembly.GetName().Version ?? new Version(0, 0, 0);
+        Version version = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0);
         return "v" + version.Major + "." + version.Minor + "." + version.Build;
     }
 

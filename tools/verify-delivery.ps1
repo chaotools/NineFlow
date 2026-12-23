@@ -1,6 +1,6 @@
 # 交付目录自检：确认 exe 能启动、自动生成配置、与工作目录无关、单实例生效。
 param(
-    [string]$DeliverDir = "C:\Users\0409\Desktop\按键",
+    [Parameter(Mandatory)][string]$DeliverDir,
     [string]$ExeName = "九序.exe"
 )
 
@@ -21,12 +21,8 @@ function Check([string]$name, [bool]$condition, [string]$detail = "") {
     else { $script:fail++; Write-Output "  FAIL $name $detail" }
 }
 
-function Stop-AllNineFlow {
-    # 中文名 exe 的进程名是 “九序”，英文名是 “NineFlow”，两种都要处理
-    Get-Process | Where-Object { $_.ProcessName -in @("九序", "NineFlow") } | Stop-Process -Force -ErrorAction SilentlyContinue
-    Get-Process | Where-Object { $_.ProcessName -like "*NineFlow*" -or $_.ProcessName -like "*九序*" } | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 900
-}
+. "$PSScriptRoot/TestWorkspace.ps1"
+function Stop-AllNineFlow { Stop-NineFlowTestProcesses }
 
 function Find-MainWindow([int]$timeoutSeconds = 15) {
     $deadline = (Get-Date).AddSeconds($timeoutSeconds)
@@ -34,7 +30,7 @@ function Find-MainWindow([int]$timeoutSeconds = 15) {
         $root = [System.Windows.Automation.AutomationElement]::RootElement
         $windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
         foreach ($w in $windows) {
-            if ($w.Current.Name -notlike "九序 · *") { continue }
+            if ($w.Current.ProcessId -ne $proc.Id -or $w.Current.Name -notlike "九序 · *") { continue }
             $cond = New-Object System.Windows.Automation.PropertyCondition(
                 [System.Windows.Automation.AutomationElement]::AutomationIdProperty, "status.state")
             if ($w.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)) { return $w }
@@ -44,6 +40,12 @@ function Find-MainWindow([int]$timeoutSeconds = 15) {
     return $null
 }
 
+if ($ExeName -ne (Split-Path -Leaf $ExeName)) { throw '需要文件名' }
+$source = $DeliverDir
+$DeliverDir = New-NineFlowTestWorkspace (Join-Path $source $ExeName) (Join-Path $source 'smoke')
+foreach ($file in @('NineFlow.exe','使用说明.md')) {
+    Copy-Item -LiteralPath (Join-Path $source $file) -Destination $DeliverDir
+}
 $exe = Join-Path $DeliverDir $ExeName
 $ini = Join-Path $DeliverDir "NineFlow.ini"
 
@@ -52,11 +54,14 @@ function Start-NineFlow([string]$WorkingDirectory = $DeliverDir) {
     $startInfo.FileName = $exe
     $startInfo.WorkingDirectory = $WorkingDirectory
     $startInfo.UseShellExecute = $false
+    $startInfo.EnvironmentVariables["NINEFLOW_SMOKE"] = "1"
     $process = [System.Diagnostics.Process]::Start($startInfo)
     if (-not $process) { throw "无法启动 $exe" }
+    $script:ownedProcesses.Add($process)
     return $process
 }
 
+try {
 Write-Output "== 前置：清空进程与配置 =="
 Stop-AllNineFlow
 Remove-Item $ini -ErrorAction SilentlyContinue
@@ -111,11 +116,12 @@ Write-Output ""
 Write-Output "== E. 收尾 =="
 Stop-AllNineFlow
 Remove-Item $ini -ErrorAction SilentlyContinue
-$leftover = (Get-Process | Where-Object { $_.ProcessName -in @("九序", "NineFlow") } | Measure-Object).Count
+$leftover = $script:ownedProcesses.Count
 Check "E 没有残留进程" ($leftover -eq 0)
 Check "E 交付目录保持干净（无 ini）" (-not (Test-Path $ini))
 
 Write-Output ""
 Write-Output "结果：通过 $pass 项，失败 $fail 项"
+} finally { Stop-AllNineFlow }
 if ($fail -gt 0) { exit 1 }
 exit 0
