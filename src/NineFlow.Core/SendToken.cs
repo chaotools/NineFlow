@@ -39,6 +39,8 @@ public sealed class SendToken
 
     public bool IsCharacter => Kind == StrokeKind.Keyboard && Character != '\0';
 
+    internal bool UnicodeOnly { get; private init; }
+
     public MouseStroke Mouse { get; private init; }
 
     public static SendToken ForKey(ushort vk, bool extended, uint modifiers = 0) => new()
@@ -54,6 +56,11 @@ public sealed class SendToken
         Kind = StrokeKind.Keyboard,
         Character = c,
         Modifiers = modifiers,
+    };
+
+    internal static SendToken ForUnicode(char c, uint modifiers) => new()
+    {
+        Kind = StrokeKind.Keyboard, Character = c, Modifiers = modifiers, UnicodeOnly = true
     };
 
     public static SendToken ForMouse(MouseStroke stroke, uint modifiers = 0) => new()

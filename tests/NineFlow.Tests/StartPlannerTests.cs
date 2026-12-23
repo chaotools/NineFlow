@@ -152,7 +152,7 @@ internal static class StartPlannerTests
         StartPlan? prefixed = StartPlanner.TryCreate(new StartRequest(slots, SkipKey: "Down", SkipCount: "5"), out _);
         Program.Check("固定前缀会加上累计进度", prefixed?.SkipCount == 45);
 
-        StartPlan? negative = StartPlanner.TryCreate(new StartRequest(slots, SkipCount: "-5"), out _);
+        StartPlan? negative = StartPlanner.TryCreate(new StartRequest(slots, SkipKey: "Down", SkipCount: "-5"), out _);
         Program.Check("负数前缀当 0 处理", negative?.SkipCount == 40);
 
         StartPlan? first = StartPlanner.TryCreate(

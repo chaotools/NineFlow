@@ -42,10 +42,17 @@ public partial class MainWindow : Window
     private string _targetTitle = string.Empty;
     private IntPtr _lockedTargetWindow;
     private int _lockedTargetProcessId;
+    private IntPtr _lockedLayout;
     private string _lockedTargetTitle = string.Empty;
 
     private volatile bool _closing;
     private bool _exiting;
+    private bool _exitPending;
+    private bool _handoffStarted;
+    private bool _endingSession;
+    private bool _modal;
+    private bool _structuralEdit;
+    private bool InputBlocked => _closing || _exitPending || _modal || _installing;
     private bool _rebuilding;
     private bool _suppressOption;
     private bool _updateBusy;
@@ -56,6 +63,7 @@ public partial class MainWindow : Window
     private WpfTextBox? _footerCaptureBox;
     private string _footerCaptureBackup = string.Empty;
     private int _statusQueued;
+    private long _lastPaint;
     private int _activeRunId;
 
     public ObservableCollection<SlotRowVm> Rows { get; } = new();
@@ -68,6 +76,7 @@ public partial class MainWindow : Window
         TxtHotkeyOn.ToolTip = UiText.T("tooltip.hotkeyStart");
         TxtHotkeyOff.ToolTip = UiText.T("tooltip.hotkeyStop");
         TxtHotkeyReset.ToolTip = UiText.T("tooltip.hotkeyReset");
+        TxtSkipKey.TextChanged += (_, _) => { UpdateAutoSkipLabel(); RefreshSummary(); };
         TxtSkipKey.ToolTip = UiText.T("tooltip.skipKey");
         TxtSkipCount.ToolTip = UiText.T("tooltip.skipCount");
         BtnReset.ToolTip = UiText.T("tooltip.reset");
@@ -79,37 +88,44 @@ public partial class MainWindow : Window
 
         _store = new SettingsStore(SettingsStore.DefaultIniPath(AppContext.BaseDirectory));
         _settings = _store.Load();
+        string startupError = string.Empty;
 
         // 诊断日志按配置开关；开启后从这里开始记录（含启动信息）
         ApplyDiagnostics(_settings.Diagnostics);
-        DiagnosticLog.Info("app", $"启动：ini {(_store.Exists ? "已加载 " : "不存在 ")}{_store.Path} · exe {Environment.ProcessPath}");
+        DiagnosticLog.Info("app", _store.Exists ? "启动，配置已存在" : "启动，无现有配置");
 
-        if (!_store.Exists) _store.SaveConfig(_settings, out _);
+        if (!_store.Exists) _store.SaveConfig(_settings, out startupError);
 
         // 首次运行静默创建桌面快捷方式；成功才写标记，失败的话下次启动会再试一次
         bool shortcutCreated = false;
-        if (!_settings.ShortcutCreated && Environment.ProcessPath is { Length: > 0 } exePath)
+        if (_store.CanSave && Environment.GetEnvironmentVariable("NINEFLOW_SMOKE") != "1" && !_settings.ShortcutCreated && Environment.ProcessPath is { Length: > 0 } exePath)
         {
             shortcutCreated = DesktopShortcut.TryCreate(exePath);
             if (shortcutCreated)
             {
                 _settings.ShortcutCreated = true;
-                _store.SaveConfig(_settings, out _);
+                _store.SaveConfig(_settings, out startupError);
             }
         }
 
         // Windows 关机 / 注销时直接退出并落盘，而不是藏进托盘被系统强杀
         // 全限定：UseWPF + UseWindowsForms 双开时，裸 Application 与 WinForms 歧义（CS0104）
-        System.Windows.Application.Current.SessionEnding += (_, _) => _exiting = true;
+        System.Windows.Application.Current.SessionEnding += (_, _) => _endingSession = _exiting = true;
 
         _runCoordinator = new RunCoordinator(PersistProgress);
-        _engine = new ClickEngine(new KeySender()) { PrepareSendTarget = RestoreTargetFocus, ValidateBeforeSend = ValidateLockedTarget };
+        _engine = new ClickEngine(new KeySender()) { PrepareSendTarget = RestoreTargetFocus, ValidateBeforeSend = ValidateLockedTarget,
+            ModifiersHeld = WindowsDesktop.ModifierDown,
+            MouseTargetValid = () => WindowsDesktop.CursorBelongsTo(_lockedTargetProcessId) };
         _engine.ProgressChanged += HandleEngineProgressChanged;
         _engine.Stopped += HandleEngineStopped;
 
         _keyCapture = new KeyCapture();
-        _keyCapture.Captured += HandleKeyCaptured;
-        _keyCapture.Cancelled += HandleKeyCaptureCancelled;
+        Deactivated += (_, _) => CancelKeyCapture(true);
+        _keyCapture.Finished += (generation, text, reason) =>
+        {
+            if (text != null) HandleKeyCaptured(generation, text);
+            else HandleKeyCaptureCancelled(generation, reason);
+        };
 
         BtnStart.Click += (_, _) =>
         {
@@ -132,6 +148,7 @@ public partial class MainWindow : Window
         {
             SetStatus("note.read", "OrangeBrush", UnwrapNote(_settings.Notes[0]));
         }
+        else if (startupError.Length > 0) SetStatus("status.saveFailed", "RedBrush", startupError);
         else if (shortcutCreated)
         {
             SetStatus("status.shortcutCreated", "GreenBrush");
@@ -183,18 +200,47 @@ public partial class MainWindow : Window
             return;
         }
 
+        CancelKeyCapture(restoreValue: true);
+        if (_activeRunId != 0)
+        {
+            var result = _engine.Stop();
+            if (result == null && !_endingSession)
+            {
+                e.Cancel = _exitPending = true;
+                SetStatus("status.stopping", "OrangeBrush", HotkeyOffText);
+                return;
+            }
+            if (result != null) CompleteRun(result, exiting: true);
+            else _settings.MergeProgress(_engine.Snapshot());
+        }
+
+        if (!TrySyncValidDraft() && !_endingSession)
+        {
+            if (!Confirm("当前输入有误。放弃无效编辑并退出？"))
+            {
+                e.Cancel = true;
+                SetRunningState(false);
+                RenderProgress(_settings.Slots);
+                _exiting = false;
+                return;
+            }
+        }
+        if (!_handoffStarted && !_store.SaveConfig(_settings, out string saveError) && !_endingSession)
+        {
+            SetStatus("status.saveFailed", "RedBrush", saveError);
+            if (!Confirm("保存失败，仍然退出？\n" + saveError))
+            {
+                e.Cancel = true;
+                SetRunningState(false);
+                RenderProgress(_settings.Slots);
+                _exiting = false;
+                return;
+            }
+        }
         _closing = true;
-
+        _lifetime.Cancel();
         _targetTimer?.Stop();
-        _targetTimer = null;
-
-        EngineStopResult? result = _engine.Stop();
         ClearTargetLock();
-
-        // 退出前把界面改动一并落盘（用户可能改了按键却没点保存）
-        SyncSettingsFromUi();
-        PersistProgress(result?.Slots ?? _settings.Slots);
-        _store.SaveConfig(_settings, out _);
 
         _hotkeys?.Dispose();
         _hotkeys = null;
@@ -205,7 +251,7 @@ public partial class MainWindow : Window
         }
 
         _keyCapture.Dispose();
-        _engine.Dispose();
+        if (!_engine.IsRunning) _engine.Dispose();
 
         if (_tray != null)
         {
@@ -416,8 +462,10 @@ public partial class MainWindow : Window
 
     private void OnRowChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (_rebuilding) return;
+        if (_rebuilding || e.PropertyName is not (nameof(SlotRowVm.Enabled) or nameof(SlotRowVm.Key)
+            or nameof(SlotRowVm.IntervalText) or nameof(SlotRowVm.CountText))) return;
 
+        RenderProgress(ReadSlotsFromUi());
         RefreshSummary();
         UpdateAutoSkipLabel();
     }
@@ -467,7 +515,35 @@ public partial class MainWindow : Window
         _settings.Diagnostics = MiDiagnostics.IsChecked;
     }
 
-    private void SaveOptionsQuietly() => _store.SaveOptions(_settings, out _);
+    private bool Confirm(string message)
+    {
+        _modal = true;
+        try
+        {
+            return System.Windows.MessageBox.Show(this, message, UiText.T("dialog.title"),
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        }
+        finally { _modal = false; }
+    }
+
+    private bool TrySyncValidDraft()
+    {
+        var errors = new List<string>();
+        var slots = ReadSlotsFromUi(errors, true);
+        if (errors.Count != 0 || !ValidateFooter(out _) ||
+            slots.Any(s => s.IsActive && !SendSpec.TryParse(s.Key, out _, out _))) return false;
+        SyncSettingsFromUi();
+        return true;
+    }
+
+    private bool PrepareEdit()
+    {
+        if (InputBlocked || _engine.IsRunning || !SettlePendingEngineRun()) return false;
+        CancelKeyCapture(true);
+        if (TrySyncValidDraft()) return true;
+        SetStatus("status.error", "RedBrush", "请先修正按键、次数、间隔或页脚设置。");
+        return false;
+    }
 
     // ---------------------------------------------------------------- 按钮动作
 
@@ -478,20 +554,10 @@ public partial class MainWindow : Window
         CancelKeyCapture(restoreValue: true);
 
         var errors = new List<string>();
-        ReadSlotsFromUi(errors, validate: true);
-        if (ReportValidationErrors(errors)) return;
-
-        SyncSettingsFromUi();
-
-        if (!_store.SaveConfig(_settings, out string error))
-        {
-            SetStatus("status.saveFailed", "RedBrush", error);
-            return;
-        }
-
-        List<string> hotkeyProblems = RegisterHotkeys();
-        if (hotkeyProblems.Count > 0) ShowHotkeyProblem(hotkeyProblems, "status.savedHotkeyProblem");
-        else SetStatus("status.saved", "GreenBrush", _store.Path);
+        if (InputBlocked || !SettlePendingEngineRun()) return;
+        var draft = ReadSlotsFromUi(errors, validate: true);
+        if (ReportValidationErrors(errors) || !CommitDraft(draft)) return;
+        SetStatus("status.saved", "GreenBrush", _store.Path);
 
         RenderProgress(_settings.Slots);
         RefreshSummary();
@@ -511,7 +577,16 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settings = _store.Load();
+        if (InputBlocked || !SettlePendingEngineRun()) return;
+        var loaded = _store.Load();
+        if (!_store.CanSave)
+        {
+            SetStatus("note.read", "RedBrush", UnwrapNote(loaded.Notes[0]));
+            return;
+        }
+        _settings = loaded;
+        _structuralEdit = false;
+        ApplyDiagnostics(_settings.Diagnostics);
         ApplySettings(_settings);
         List<string> hotkeyProblems = RegisterHotkeys();
         RenderProgress(_settings.Slots);
@@ -531,17 +606,20 @@ public partial class MainWindow : Window
 
     private void RestoreDefaults()
     {
-        if (_closing || _engine.IsRunning || _updateBusy) return;
+        if (InputBlocked || _engine.IsRunning || _updateBusy || !SettlePendingEngineRun()) return;
 
         CancelKeyCapture(restoreValue: true);
 
-        if (System.Windows.MessageBox.Show(
+        _modal = true;
+        var answer = System.Windows.MessageBox.Show(
                 this,
                 UiText.T("dialog.restoreDefaults.text"),
                 UiText.T("dialog.restoreDefaults.title"),
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning,
-                MessageBoxResult.No) != MessageBoxResult.Yes)
+                MessageBoxResult.No);
+        _modal = false;
+        if (answer != MessageBoxResult.Yes)
         {
             return;
         }
@@ -554,6 +632,7 @@ public partial class MainWindow : Window
         }
 
         _settings = defaults;
+        _structuralEdit = false;
         ApplySettings(_settings);
         List<string> hotkeyProblems = RegisterHotkeys();
         Topmost = _settings.TopMost;
@@ -591,7 +670,16 @@ public partial class MainWindow : Window
         _settings.Diagnostics = MiDiagnostics.IsChecked;
         Topmost = _settings.TopMost;
         ApplyDiagnostics(_settings.Diagnostics);
-        SaveOptionsQuietly();
+        if (!_store.SaveOptions(_settings, out string error))
+        {
+            SetStatus("status.saveFailed", "RedBrush", error + "。选项仅在当前会话生效。");
+            return;
+        }
+        if (_settings.Diagnostics && !DiagnosticLog.Current.Enabled)
+        {
+            SetStatus("status.saveFailed", "RedBrush", "诊断日志不可写");
+            return;
+        }
 
         var item = sender as MenuItem;
         string name = item?.Header?.ToString() ?? string.Empty;
@@ -620,7 +708,9 @@ public partial class MainWindow : Window
 
     private void OpenLogFolder_Click(object sender, RoutedEventArgs e)
     {
-        string directory = DiagnosticLog.ResolveDirectory(AppContext.BaseDirectory);
+        string directory;
+        try { directory = DiagnosticLog.Current.Directory ?? DiagnosticLog.ResolveDirectory(AppContext.BaseDirectory); }
+        catch (Exception ex) { SetStatus("status.logOpenFailed", "RedBrush", ex.Message); return; }
         if (!File.Exists(Path.Combine(directory, DiagnosticLog.FileName)))
         {
             SetStatus("status.logEmpty", "OrangeBrush");
@@ -641,9 +731,12 @@ public partial class MainWindow : Window
     {
         if (_closing || _engine.IsRunning || Rows.Count >= AppDefaults.MaxSlots) return;
 
-        SyncSettingsFromUi();
+        if (!PrepareEdit()) return;
         _settings.Slots.Add(AppDefaults.CreateBlankSlot(_settings.Slots.Count + 1));
+        _settings.ReindexSlots();
+        _structuralEdit = true;
         RebuildRows(_settings.Slots);
+        RenderProgress(_settings.Slots);
         SetStatus("status.slotAdded", "GreenBrush", Rows.Count);
     }
 
@@ -656,29 +749,23 @@ public partial class MainWindow : Window
         int index = Rows.IndexOf(row);
         if (index < 0) return;
 
-        SyncSettingsFromUi();
+        if (!PrepareEdit()) return;
         SlotState slot = _settings.Slots[index];
 
-        if (slot.Done > 0 &&
-            System.Windows.MessageBox.Show(
-                this,
-                UiText.T("dialog.removeSlot.text", slot.Done),
-                UiText.T("dialog.removeSlot.title"),
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning) != MessageBoxResult.Yes)
-        {
-            return;
-        }
+        if (slot.Done > 0 && !Confirm(UiText.T("dialog.removeSlot.text", slot.Done))) return;
 
         _settings.Slots.RemoveAt(index);
+        _settings.ReindexSlots();
+        _structuralEdit = true;
         RebuildRows(_settings.Slots);
+        RenderProgress(_settings.Slots);
         SetStatus("status.slotRemoved", "GreenBrush", Rows.Count);
     }
 
     private void StartClicking()
     {
         DiagnosticLog.Info("run", "用户请求开始");
-        if (_closing || _engine.IsRunning) return;
+        if (InputBlocked || _engine.IsRunning || !SettlePendingEngineRun()) return;
 
         CancelKeyCapture(restoreValue: true);
 
@@ -696,7 +783,8 @@ public partial class MainWindow : Window
             SkipKey: TxtSkipKey.Text,
             SkipCount: TxtSkipCount.Text,
             TargetUsable: targetUsable,
-            ResetHotkey: HotkeyResetText);
+            ResetHotkey: HotkeyResetText,
+            Layout: WindowsDesktop.LayoutOf(sendTarget));
 
         StartPlan? plan = StartPlanner.TryCreate(request, out UiProblem? problem);
         if (plan == null)
@@ -706,8 +794,16 @@ public partial class MainWindow : Window
             return;
         }
 
-        List<string> hotkeyProblems = RegisterHotkeys();
-        SettlePendingEngineRun();
+        if (_structuralEdit && !Confirm("行结构已变化，保存配置并开始？")) return;
+        if (plan.SkipCount > 10000 && !Confirm($"本轮需跳过 {plan.SkipCount} 项，预计至少 {plan.SkipCount * 8L / 1000} 秒。继续？")) return;
+        if (!CommitDraft(slots)) return;
+        if (!WindowsDesktop.IsWindow(sendTarget) || WindowsDesktop.IsMinimized(sendTarget) ||
+            WindowsDesktop.GetWindowProcessId(sendTarget) is 0 || WindowsDesktop.IsOwnProcessWindow(sendTarget, _processId))
+        {
+            SetStatus("status.noTarget", "OrangeBrush", HotkeyOnText);
+            return;
+        }
+        _lockedLayout = request.Layout.GetValueOrDefault();
         LockTarget(sendTarget);
 
         if (!_engine.Start(plan, out string startError))
@@ -723,14 +819,7 @@ public partial class MainWindow : Window
         PlayStartSound();
         RenderProgress(_engine.Snapshot());
 
-        if (hotkeyProblems.Count > 0)
-        {
-            SetStatus("status.runningHint", "GreenBrush", HotkeyOffText, string.Join("；", hotkeyProblems));
-        }
-        else
-        {
-            SetStatus("status.running", "GreenBrush", HotkeyOffText);
-        }
+        SetStatus("status.running", "GreenBrush", HotkeyOffText);
 
         RefreshSummary();
     }
@@ -757,20 +846,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        int runId = _activeRunId;
-        _activeRunId = 0;
-        ClearTargetLock();
-        SetRunningState(false);
-
-        RunOutcome? outcome = _runCoordinator.Complete(result, runId, HotkeyOnText);
-        if (outcome == null) return;
-
-        ApplyRunOutcome(outcome);
+        CompleteRun(result);
     }
 
     private void ResetProgress()
     {
-        if (_closing) return;
+        if (InputBlocked) return;
 
         CancelKeyCapture(restoreValue: true);
 
@@ -780,6 +861,8 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!PrepareEdit()) return;
+        if (_structuralEdit && !Confirm("行结构已变化，保存配置并重置进度？")) return;
         foreach (SlotState slot in _settings.Slots)
         {
             slot.Done = 0;
@@ -798,43 +881,75 @@ public partial class MainWindow : Window
 
     // ---------------------------------------------------------------- 热键
 
-    private List<string> RegisterHotkeys()
+    private bool ValidateFooter(out string error)
     {
-        var problems = new List<string>();
-        if (_hotkeys == null) return problems;
-
-        RegisterHotkey(HotkeyStartId, TxtHotkeyOn.Text, UiText.T("label.start"), StartClicking, problems);
-        RegisterHotkey(HotkeyStopId, TxtHotkeyOff.Text, UiText.T("label.stop"), StopClicking, problems);
-        RegisterHotkey(HotkeyResetId, TxtHotkeyReset.Text, UiText.T("label.reset"), ResetProgress, problems);
-
-        return problems;
+        if (!ParseBindings(out _, out error)) return false;
+        if (TxtSkipCount.Text.Trim().Length > 0 && !int.TryParse(TxtSkipCount.Text,
+            NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+        {
+            error = UiText.T("status.badSkipCount", TxtSkipCount.Text);
+            return false;
+        }
+        return string.IsNullOrWhiteSpace(TxtSkipKey.Text) || SendSpec.TryParse(TxtSkipKey.Text, out _, out error);
     }
 
-    private void RegisterHotkey(int id, string text, string label, Action action, List<string> problems)
+    private bool ParseBindings(out List<(int, HotkeyDef, Action)> bindings, out string error)
     {
-        if (_hotkeys == null) return;
-
-        if (string.IsNullOrWhiteSpace(text))
+        bindings = new();
+        error = string.Empty;
+        var keys = new HashSet<(uint, uint)>();
+        foreach (var item in new (int Id, string Text, Action Handler)[]
         {
-            _hotkeys.Unregister(id);
-            problems.Add(UiText.T("hotkey.empty", label));
-            return;
-        }
-
-        if (!HotkeyDef.TryParse(text, out HotkeyDef? definition, out string parseError))
+            (HotkeyStartId, TxtHotkeyOn.Text, StartClicking),
+            (HotkeyStopId, TxtHotkeyOff.Text, StopClicking),
+            (HotkeyResetId, TxtHotkeyReset.Text, ResetProgress)
+        })
         {
-            _hotkeys.Unregister(id);
-            problems.Add(UiText.T("hotkey.invalid", label, text, parseError));
-            return;
+            if (!HotkeyDef.TryParse(item.Text, out var key, out error)) return false;
+            if (!keys.Add((key!.VirtualKey, key.Modifiers)))
+            {
+                error = "快捷键重复：" + key.Display;
+                return false;
+            }
+            bindings.Add((item.Id, key, item.Handler));
         }
+        return true;
+    }
 
-        if (!_hotkeys.TryRegister(id, definition!, action, out HotkeyRegistrationError registrationError, out int win32Error))
+    private List<string> RegisterHotkeys()
+    {
+        if (_hotkeys == null) return new();
+        if (ParseBindings(out var bindings, out string error) && _hotkeys.TryReplaceGroup(bindings, out error))
+            return new();
+        return new() { error, "当前停止热键：" + (_hotkeys.ActiveKey(HotkeyStopId) ?? "未注册") };
+    }
+
+    private bool CommitDraft(List<SlotState> slots)
+    {
+        if (ClickSession.ResolveSkipCount(slots, ReadSkipPrefix()) > 0 && string.IsNullOrWhiteSpace(TxtSkipKey.Text))
         {
-            string reason = registrationError == HotkeyRegistrationError.AlreadyInUse
-                ? UiText.T("hotkey.taken", definition!.Display)
-                : UiText.T("hotkey.failed", definition!.Display, win32Error);
-            problems.Add(reason);
+            SetStatus("status.skipMissing", "OrangeBrush");
+            return false;
         }
+        if (!ValidateFooter(out string error) || slots.Any(s => s.IsActive && !SendSpec.TryParse(s.Key, out _, out _)))
+        {
+            SetStatus("status.error", "RedBrush", error.Length > 0 ? error : "按键无效");
+            return false;
+        }
+        var problems = RegisterHotkeys();
+        if (problems.Count > 0)
+        {
+            ShowHotkeyProblem(problems, "status.hotkeyProblem");
+            return false;
+        }
+        SyncSettingsFromUi();
+        if (!_store.SaveConfig(_settings, out error))
+        {
+            SetStatus("status.saveFailed", "RedBrush", error + "。热键已在当前会话生效。");
+            return false;
+        }
+        _structuralEdit = false;
+        return true;
     }
 
     private void ShowHotkeyProblem(IReadOnlyList<string> problems, string statusKey)
@@ -873,7 +988,7 @@ public partial class MainWindow : Window
 
     private void BeginFooterKeyCapture(WpfTextBox box)
     {
-        if (_closing || _engine.IsRunning || !box.IsEnabled) return;
+        if (InputBlocked || _engine.IsRunning || !box.IsEnabled) return;
 
         CancelKeyCapture(restoreValue: true);
 
@@ -885,17 +1000,16 @@ public partial class MainWindow : Window
 
         _footerCaptureBox = box;
         _footerCaptureBackup = box.Text;
-        box.Text = "…";
+        box.IsReadOnly = true;
         box.Focus();
 
-        MiUpdate.IsEnabled = false;
-        MiUpdateMirror.IsEnabled = false;
+        RefreshUpdateMenu();
         SetStatus("status.capturing", "OrangeBrush");
     }
 
     private void BeginKeyCapture(int index)
     {
-        if (_closing || _engine.IsRunning || index < 0 || index >= Rows.Count) return;
+        if (InputBlocked || _engine.IsRunning || index < 0 || index >= Rows.Count) return;
 
         CancelKeyCapture(restoreValue: true);
 
@@ -908,10 +1022,8 @@ public partial class MainWindow : Window
         _captureIndex = index;
         _captureBackup = Rows[index].Key;
 
-        MiUpdate.IsEnabled = false;
-        MiUpdateMirror.IsEnabled = false;
+        RefreshUpdateMenu();
 
-        Rows[index].Key = string.Empty;
         Rows[index].Capturing = true;
 
         SetStatus("status.capturing", "OrangeBrush");
@@ -925,8 +1037,7 @@ public partial class MainWindow : Window
         {
             _captureIndex = -1;
             _captureBackup = string.Empty;
-            MiUpdate.IsEnabled = !_engine.IsRunning && !_updateBusy;
-            MiUpdateMirror.IsEnabled = !_engine.IsRunning && !_updateBusy;
+            RefreshUpdateMenu();
             return;
         }
 
@@ -936,7 +1047,7 @@ public partial class MainWindow : Window
 
         _captureIndex = -1;
         _captureBackup = string.Empty;
-        MiUpdate.IsEnabled = !_engine.IsRunning && !_updateBusy;
+        RefreshUpdateMenu();
     }
 
     private void EndFooterKeyCapture(bool restoreValue)
@@ -944,12 +1055,12 @@ public partial class MainWindow : Window
         if (_footerCaptureBox == null) return;
 
         WpfTextBox box = _footerCaptureBox;
+        box.IsReadOnly = false;
         if (restoreValue) box.Text = _footerCaptureBackup;
 
         _footerCaptureBox = null;
         _footerCaptureBackup = string.Empty;
-        MiUpdate.IsEnabled = !_engine.IsRunning && !_updateBusy;
-        MiUpdateMirror.IsEnabled = !_engine.IsRunning && !_updateBusy;
+        RefreshUpdateMenu();
     }
 
     private void CancelKeyCapture(bool restoreValue)
@@ -959,23 +1070,24 @@ public partial class MainWindow : Window
         EndFooterKeyCapture(restoreValue);
     }
 
-    private void HandleKeyCaptured(string text)
+    private void HandleKeyCaptured(int generation, string text)
     {
         if (_closing) return;
 
         Dispatcher.BeginInvoke(new Action(() =>
         {
+            if (_closing || generation != _keyCapture.Generation) return;
             if (_footerCaptureBox != null)
             {
                 WpfTextBox box = _footerCaptureBox;
                 EndFooterKeyCapture(restoreValue: false);
-                box.Text = text;
                 Keyboard.ClearFocus();
 
                 if (box == TxtSkipKey)
                 {
                     if (SendSpec.TryParse(text, out _, out string skipError))
                     {
+                        box.Text = text;
                         SetStatus("status.keyCaptured", "GreenBrush", text);
                     }
                     else
@@ -992,6 +1104,7 @@ public partial class MainWindow : Window
                         : UiText.T("label.reset");
                 if (HotkeyDef.TryParse(text, out _, out string hotkeyError))
                 {
+                    box.Text = text;
                     SetStatus("status.keyCaptured", "GreenBrush", text);
                 }
                 else
@@ -1006,17 +1119,19 @@ public partial class MainWindow : Window
 
             if (index < 0 || index >= Rows.Count) return;
 
+            if (!SendSpec.TryParse(text, out _, out string reason)) { SetStatus("status.captureFailed", "RedBrush", reason); return; }
             Rows[index].Key = text;
             SetStatus("status.keyCaptured", "GreenBrush", text);
         }));
     }
 
-    private void HandleKeyCaptureCancelled(string? reason)
+    private void HandleKeyCaptureCancelled(int generation, string? reason)
     {
         if (_closing) return;
 
         Dispatcher.BeginInvoke(new Action(() =>
         {
+            if (_closing || generation != _keyCapture.Generation) return;
             EndKeyCapture(restoreValue: true);
             EndFooterKeyCapture(restoreValue: true);
             Keyboard.ClearFocus();
@@ -1030,7 +1145,9 @@ public partial class MainWindow : Window
 
     private void HandleEngineProgressChanged()
     {
+        int runId = _engine.CurrentRunId;
         if (_closing) return;
+        if (Environment.TickCount64 - Interlocked.Read(ref _lastPaint) < 33) return;
         if (Interlocked.Exchange(ref _statusQueued, 1) == 1) return;
 
         try
@@ -1038,7 +1155,8 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 Interlocked.Exchange(ref _statusQueued, 0);
-                if (_closing) return;
+                if (_closing || _activeRunId != runId) return;
+                Interlocked.Exchange(ref _lastPaint, Environment.TickCount64);
                 RenderProgress(_engine.Snapshot());
             }));
         }
@@ -1054,7 +1172,7 @@ public partial class MainWindow : Window
 
         try
         {
-            Dispatcher.BeginInvoke(new Action(() => HandleEngineStoppedOnUi(result)));
+            Dispatcher.BeginInvoke(new Action(() => CompleteRun(result)));
         }
         catch (InvalidOperationException)
         {
@@ -1062,26 +1180,32 @@ public partial class MainWindow : Window
         }
     }
 
-    private void HandleEngineStoppedOnUi(EngineStopResult result)
+    private bool CompleteRun(EngineStopResult result, bool exiting = false)
     {
-        if (_closing) return;
-
-        int runId = _activeRunId;
-        if (result.RunId != runId) return;
+        if (_closing || _activeRunId == 0 || result.RunId != _activeRunId) return false;
+        int id = _activeRunId;
         _activeRunId = 0;
-
-        RunOutcome? outcome = _runCoordinator.Complete(result, runId, HotkeyOnText);
-        if (outcome == null) return;
-
         ClearTargetLock();
-        SetRunningState(false);
-        ApplyRunOutcome(outcome);
+        _mergeOnly = exiting;
+        RunOutcome? outcome;
+        try { outcome = _runCoordinator.Complete(result, id, HotkeyOnText); }
+        finally { _mergeOnly = false; }
+        if (outcome == null) return false;
+        if (!exiting)
+        {
+            SetRunningState(false);
+            ApplyRunOutcome(outcome);
+            if (_exitPending)
+            {
+                _exitPending = false;
+                ExitApplication();
+            }
+        }
+        return outcome.Kind != RunEndKind.Error && outcome.ProgressSaveError == null;
     }
 
-    private void SettlePendingEngineRun()
-    {
-        if (_engine.TerminalResult is { } pending) HandleEngineStoppedOnUi(pending);
-    }
+    private bool SettlePendingEngineRun() => _activeRunId == 0 ||
+        (_engine.TerminalResult is { } pending && CompleteRun(pending) && !InputBlocked && !_engine.IsRunning);
 
     private void ApplyRunOutcome(RunOutcome outcome)
     {
@@ -1097,15 +1221,24 @@ public partial class MainWindow : Window
             _ => "TextPrimaryBrush",
         };
         SetStatus(outcome.StatusKey, brush, outcome.StatusArgs);
-
-        if (outcome.ShowErrorDialog)
+        if (outcome.ProgressSaveError == null && !outcome.ShowErrorDialog)
         {
+            if (outcome.Slots.Any(s => s.Done == int.MaxValue))
+                SetStatus("status.countLimit", "OrangeBrush");
+            else if (outcome.Kind == RunEndKind.UserStopped && outcome.Slots.Select(s => s.RunCount).Distinct().Count() > 1)
+                SetStatus("status.partialRun", "OrangeBrush");
+        }
+
+        if (outcome.ShowErrorDialog && !_exitPending)
+        {
+            _modal = true;
             System.Windows.MessageBox.Show(
                 this,
                 outcome.ErrorMessage ?? string.Empty,
                 UiText.T("dialog.title"),
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
+            _modal = false;
         }
 
         UpdateTrayTexts();
@@ -1126,10 +1259,8 @@ public partial class MainWindow : Window
 
         MiSave.IsEnabled = !running;
         MiLoad.IsEnabled = !running;
-        MiRestoreDefaults.IsEnabled = !running && !_updateBusy;
         BtnReset.IsEnabled = !running;
-        MiUpdate.IsEnabled = !running && !_updateBusy;
-        MiUpdateMirror.IsEnabled = !running && !_updateBusy;
+        RefreshUpdateMenu();
 
         TxtHotkeyOn.IsEnabled = !running;
         TxtHotkeyOff.IsEnabled = !running;
@@ -1260,7 +1391,10 @@ public partial class MainWindow : Window
 
         int skipPrefix = ReadSkipPrefix();
         int skipCount = ClickSession.ResolveSkipCount(slots, skipPrefix);
-        string skipText = UiText.T("summary.skip", skipPrefix, skipCount);
+        string skipText = ValidateFooter(out var footerError)
+            ? skipCount > 0 && string.IsNullOrWhiteSpace(TxtSkipKey.Text)
+                ? UiText.T("status.skipMissing") : UiText.T("summary.skip", skipPrefix, skipCount)
+            : footerError;
 
         string text = UiText.T("summary.prefix", items) + " · " +
                       UiText.T("summary.rows", active.Count) + " · " + skipText;
@@ -1282,7 +1416,9 @@ public partial class MainWindow : Window
         _lockedTargetProcessId = WindowsDesktop.GetWindowProcessId(window);
         _lockedTargetTitle = WindowsDesktop.GetWindowTitle(window);
         if (_lockedTargetTitle.Length == 0) _lockedTargetTitle = "(无标题窗口)";
-        DiagnosticLog.Info("target", $"锁定目标进程 {_lockedTargetProcessId}：{_lockedTargetTitle}");
+        _targetWindow = window;
+        _targetTitle = _lockedTargetTitle;
+        DiagnosticLog.Info("target", $"锁定目标进程 {_lockedTargetProcessId}");
     }
 
     private void ClearTargetLock()
@@ -1295,9 +1431,9 @@ public partial class MainWindow : Window
     private string? ValidateLockedTarget()
     {
         IntPtr locked = _lockedTargetWindow;
-        if (locked == IntPtr.Zero) return null;
+        if (locked == IntPtr.Zero || _lockedTargetProcessId <= 0) return "目标窗口不可用";
 
-        if (!WindowsDesktop.IsWindow(locked))
+        if (!WindowsDesktop.IsWindow(locked) || WindowsDesktop.GetWindowProcessId(locked) != _lockedTargetProcessId)
         {
             return UiText.T("status.targetLost", _lockedTargetTitle);
         }
@@ -1308,11 +1444,12 @@ public partial class MainWindow : Window
             return UiText.T("status.targetChanged", _lockedTargetTitle, "(无前台窗口)");
         }
 
-        if (WindowsDesktop.GetWindowProcessId(foreground) == _lockedTargetProcessId) return null;
+        if (WindowsDesktop.GetWindowProcessId(foreground) == _lockedTargetProcessId)
+            return WindowsDesktop.LayoutOf(foreground) == _lockedLayout ? null : "目标键盘布局变化，请重新开始。";
 
         string currentTitle = WindowsDesktop.GetWindowTitle(foreground);
         if (currentTitle.Length == 0) currentTitle = "(无标题窗口)";
-        DiagnosticLog.Warn("target", $"前台已离开锁定目标“{_lockedTargetTitle}”，当前“{currentTitle}”");
+        DiagnosticLog.Warn("target", "前台已离开锁定目标");
         return UiText.T("status.targetChanged", _lockedTargetTitle, currentTitle);
     }
 
@@ -1324,11 +1461,8 @@ public partial class MainWindow : Window
             return; // 已经是别的程序在前台，按键直接发过去
         }
 
-        IntPtr target = _targetWindow;
-        if (!WindowsDesktop.IsWindow(target) || WindowsDesktop.IsMinimized(target))
-        {
-            target = WindowsDesktop.ResolveSendTarget(_processId, _windowHandle, IntPtr.Zero);
-        }
+        IntPtr target = _lockedTargetWindow;
+        if (!WindowsDesktop.IsWindow(target) || WindowsDesktop.IsMinimized(target)) return;
 
         if (target == IntPtr.Zero || target == _windowHandle) return;
 
@@ -1369,7 +1503,7 @@ public partial class MainWindow : Window
 
         _targetWindow = window;
         _targetTitle = title;
-        DiagnosticLog.Info("target", $"目标窗口：0x{window.ToInt64():X} “{title}”");
+        DiagnosticLog.Info("target", "目标窗口变化");
         RefreshSummary();
     }
 
@@ -1435,25 +1569,25 @@ public partial class MainWindow : Window
         if (TxtSkipAuto == null) return;
 
         int skipCount = ClickSession.ResolveSkipCount(ReadSlotsFromUi(), ReadSkipPrefix());
-        TxtSkipAuto.Text = UiText.T("skip.preview", skipCount);
+        if (!string.IsNullOrWhiteSpace(TxtSkipCount.Text) &&
+            !int.TryParse(TxtSkipCount.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+        {
+            TxtSkipAuto.Text = "前缀无效";
+            return;
+        }
+        TxtSkipAuto.Text = skipCount > 0 && string.IsNullOrWhiteSpace(TxtSkipKey.Text)
+            ? "缺少跳过键" : UiText.T("skip.preview", skipCount);
     }
+
+    private bool _mergeOnly;
 
     private string? PersistProgress(IReadOnlyList<SlotState> slots)
     {
-        foreach (SlotState runtime in slots)
-        {
-            foreach (SlotState slot in _settings.Slots)
-            {
-                if (slot.Index != runtime.Index) continue;
-                slot.Done = runtime.Done;
-                slot.RunCount = runtime.RunCount;
-                break;
-            }
-        }
-
-        if (_store.SaveProgress(_settings.Slots, out string error)) return null;
-
-        return error;
+        if (!_settings.MergeProgress(slots)) return "行已变更，未写入错位的进度。";
+        if (_mergeOnly) return null;
+        if (!_store.SaveConfig(_settings, out string error)) return error;
+        _structuralEdit = false;
+        return null;
     }
 
     // ---------------------------------------------------------------- 提示
@@ -1482,6 +1616,7 @@ public partial class MainWindow : Window
         if (errors.Count == 0) return false;
 
         Beep(beepOn: false);
+        _modal = true;
         SetStatus("status.error", "RedBrush", errors[0]);
         System.Windows.MessageBox.Show(
             this,
@@ -1489,6 +1624,7 @@ public partial class MainWindow : Window
             UiText.T("dialog.settingsIssue"),
             MessageBoxButton.OK,
             MessageBoxImage.Warning);
+        _modal = false;
         return true;
     }
 

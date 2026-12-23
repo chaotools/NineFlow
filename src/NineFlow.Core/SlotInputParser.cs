@@ -44,7 +44,7 @@ public static class SlotInputParser
             slot.Interval = FallbackInterval;
             if (validate && slot.Enabled) problems?.Add(UiProblem.Error("row.intervalEmpty", input.Index));
         }
-        else if (TryParseNumber(intervalText, out double interval))
+        else if (TryParseNumber(intervalText, out double interval) && double.IsFinite(interval))
         {
             slot.Interval = SlotState.ClampInterval(interval);
         }
@@ -62,6 +62,7 @@ public static class SlotInputParser
         else if (int.TryParse(countText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxCount))
         {
             slot.MaxCount = SlotState.ClampCount(maxCount);
+            if (validate && slot.Enabled && maxCount < 0) problems?.Add(UiProblem.Error("row.countInvalid", input.Index, countText));
         }
         else
         {

@@ -94,7 +94,7 @@ internal static class UpdateTests
             {"tag_name":"v1.1.6","draft":false,"prerelease":false,"assets":[{"name":"NineFlow-v1.1.6.exe","size":1,"browser_download_url":"https://github.com/chaotools/NineFlow/releases/download/v1.1.6/x.exe"}]}
             """,
             current);
-        Program.Check("没有摘要的旧发布仍可更新", noDigest.Status == UpdateCheckStatus.Available, noDigest.Status.ToString());
+        Program.Check("没有摘要仅支持手动下载", noDigest.Status == UpdateCheckStatus.Failed, noDigest.Status.ToString());
         Program.Check("没有摘要时 Sha256 为空", noDigest.Release?.Sha256 == null);
 
         const string sampleDigest = "3080d055b6deb7c9f4b8fb310edf3f53b754a1d5e8582d49c08cebcbda5451fc";
@@ -106,7 +106,7 @@ internal static class UpdateTests
 
         UpdateCheckResult chineseAsset = UpdateService.ParseReleaseJson(
             """
-            {"tag_name":"v1.1.7","draft":false,"prerelease":false,"assets":[{"name":"九序-1.1.7.exe","size":10,"browser_download_url":"https://github.com/chaotools/NineFlow/releases/download/v1.1.7/x.exe"}]}
+            {"tag_name":"v1.1.7","draft":false,"prerelease":false,"assets":[{"name":"九序-1.1.7.exe","size":10,"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","browser_download_url":"https://github.com/chaotools/NineFlow/releases/download/v1.1.7/x.exe"}]}
             """,
             current);
         Program.Check("非 NineFlow 命名的 exe 也能更新", chineseAsset.Status == UpdateCheckStatus.Available, chineseAsset.Status.ToString());
@@ -114,7 +114,7 @@ internal static class UpdateTests
 
         UpdateCheckResult preferNineFlow = UpdateService.ParseReleaseJson(
             """
-            {"tag_name":"v1.1.7","draft":false,"prerelease":false,"assets":[{"name":"九序-1.1.7.exe","size":10,"browser_download_url":"https://github.com/chaotools/NineFlow/releases/download/v1.1.7/a.exe"},{"name":"NineFlow-v1.1.7.exe","size":11,"browser_download_url":"https://github.com/chaotools/NineFlow/releases/download/v1.1.7/b.exe"}]}
+            {"tag_name":"v1.1.7","draft":false,"prerelease":false,"assets":[{"name":"九序-1.1.7.exe","size":10,"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","browser_download_url":"https://github.com/chaotools/NineFlow/releases/download/v1.1.7/a.exe"},{"name":"NineFlow-v1.1.7.exe","size":11,"digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","browser_download_url":"https://github.com/chaotools/NineFlow/releases/download/v1.1.7/b.exe"}]}
             """,
             current);
         Program.Equal("优先选 NineFlow 命名", "NineFlow-v1.1.7.exe", preferNineFlow.Release?.AssetName);
@@ -142,8 +142,8 @@ internal static class UpdateTests
             !UpdateService.TryValidateDownload(sampleRelease, 100, sampleDigest, "1.1.6.0", out string versionError) && versionError.Contains("版本"),
             versionError);
         Program.Check(
-            "下载校验：没有摘要的旧发布只校验大小和版本",
-            UpdateService.TryValidateDownload(sampleRelease with { Sha256 = null }, 100, "", "1.1.7.0", out _));
+            "下载校验：没有摘要拒绝安装",
+            !UpdateService.TryValidateDownload(sampleRelease with { Sha256 = null }, 100, "", "1.1.7.0", out _));
 
         UpdateCheckResult draft = UpdateService.ParseReleaseJson(
             """{"tag_name":"v1.1.6","draft":true,"prerelease":false,"assets":[]}""",
@@ -208,83 +208,29 @@ internal static class UpdateTests
 
         RunDownloadTests();
 
-        string script = UpdateInstaller.BuildCommandScript();
-        Program.Check("替换脚本等待旧进程", script.Contains("tasklist", StringComparison.Ordinal));
-        Program.Check("替换脚本覆盖 exe", script.Contains("copy /Y", StringComparison.Ordinal));
-        Program.Check("替换脚本先备份旧版", script.Contains("move /Y \"%TARGET%\" \"%BACKUP%\"", StringComparison.Ordinal));
-        Program.Check("替换脚本使用同卷暂存文件", script.Contains("set \"STAGED=%TARGET%.nineflow-new\"", StringComparison.Ordinal));
-        Program.Check("替换脚本逐字节校验暂存包", script.Contains("fc /B \"%NEW%\" \"%STAGED%\"", StringComparison.Ordinal));
-        Program.Check("替换脚本失败恢复旧版", script.Contains("move /Y \"%BACKUP%\" \"%TARGET%\"", StringComparison.Ordinal));
-        Program.Check("替换脚本重新启动", script.Contains("start \"\" \"%TARGET%\"", StringComparison.Ordinal));
-        Program.Check("替换脚本会清理自身", script.Contains("del \"%~f0\"", StringComparison.Ordinal));
-        RunInstallerScriptTests();
-    }
-
-    private static void RunInstallerScriptTests()
-    {
-        string directory = Path.Combine(Path.GetTempPath(), "nineflow-installer-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-
+        Program.Check("更高版本也不能替代预期版本",
+            !UpdateService.TryValidateDownload(sampleRelease, 100, sampleDigest, "1.1.8.0", out _));
+        string target = NewDownloadPath();
         try
         {
-            string target = Path.Combine(directory, "NineFlow-test.exe");
-            string replacement = Path.Combine(directory, "NineFlow-new.exe");
-            File.WriteAllText(target, "old-version");
-            File.WriteAllText(replacement, "new-version");
-
-            (int exitCode, string output) = RunInstallerScript(target, replacement);
-            Program.Check("替换脚本成功退出码", exitCode == 0, output);
-            Program.Equal("替换成功后目标内容更新", "new-version", File.ReadAllText(target));
-            Program.Check("替换成功后删除更新包", !File.Exists(replacement));
-            Program.Check("替换成功后删除旧版备份", !File.Exists(target + ".old"));
-
-            File.WriteAllText(target, "old-version");
-            File.WriteAllText(replacement, "new-version");
-            Directory.CreateDirectory(target + ".nineflow-new");
-
-            (exitCode, output) = RunInstallerScript(target, replacement);
-            Program.Check("替换脚本校验失败退出码", exitCode == 1, output);
-            Program.Equal("校验失败后恢复旧版内容", "old-version", File.ReadAllText(target));
-            Program.Check("回滚成功后删除旧版备份", !File.Exists(target + ".old"));
-            Program.Check("更新失败信息写入日志", File.Exists(Path.Combine(directory, "apply-update.log")));
+            File.WriteAllText(target, "old");
+            File.WriteAllText(target + ".new", "new");
+            try { UpdateInstaller.ReplaceAndConfirm(target, target + ".new", target + ".old", () => false); }
+            catch (IOException) { }
+            Program.Equal("新版启动失败恢复原程序", "old", File.ReadAllText(target));
+            File.WriteAllText(target + ".new", "new");
+            UpdateInstaller.ReplaceAndConfirm(target, target + ".new", target + ".old", () => File.Exists(target + ".old"));
+            Program.Equal("启动确认后替换成功", "new", File.ReadAllText(target));
+            Program.Check("确认后清理备份", !File.Exists(target + ".old"));
         }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    private static (int ExitCode, string Output) RunInstallerScript(string target, string replacement)
-    {
-        string scriptPath = Path.Combine(Path.GetDirectoryName(target)!, "apply-update.cmd");
-        string script = "chcp 65001 >nul" + Environment.NewLine + UpdateInstaller.BuildCommandScript()
-            .Replace("start \"\" \"%TARGET%\"", "rem start disabled in test", StringComparison.Ordinal)
-            .Replace("del \"%~f0\" >nul 2>&1", "rem self-delete disabled in test", StringComparison.Ordinal);
-        File.WriteAllText(scriptPath, script, new UTF8Encoding(false));
-
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe",
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            Arguments = $"/d /c call \"{scriptPath}\" \"{target}\" \"{replacement}\" 99999999",
-        };
-
-        using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("无法启动更新脚本测试。");
-        string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        return (process.ExitCode, output);
+        finally { CleanupDownload(target); }
     }
 
     private static void RunDownloadTests()
     {
         byte[] payload = File.ReadAllBytes(typeof(UpdateTests).Assembly.Location);
         var release = new UpdateRelease(
-            new Version(0, 0, 0),
+            typeof(UpdateTests).Assembly.GetName().Version!,
             "v0.0.0",
             "NineFlow-test.exe",
             new Uri("https://github.com/chaotools/NineFlow/releases/download/v0.0.0/NineFlow-test.exe"),

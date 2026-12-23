@@ -96,8 +96,8 @@ public sealed class ClickSession
         lock (_gate)
         {
             SlotState slot = _slots[index];
-            slot.RunCount++;
-            slot.Done++;
+            if (slot.RunCount < int.MaxValue) slot.RunCount++;
+            if (slot.Done < int.MaxValue) slot.Done++;
             if (slot.IsSaturated) _active[index] = false;
         }
     }

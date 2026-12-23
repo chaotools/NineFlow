@@ -150,9 +150,16 @@ public sealed class IniDocument
         string? directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
-        string temp = path + ".tmp";
-        File.WriteAllText(temp, Serialize(), new UTF8Encoding(false));
-        File.Move(temp, path, overwrite: true);
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, Serialize(), new UTF8Encoding(false));
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            try { File.Delete(temp); } catch (IOException) { }
+        }
     }
 
     /// <summary>读取文本，自动识别 UTF-8 / UTF-16 的 BOM；无 BOM 时优先按 UTF-8，失败退回 Latin-1。</summary>

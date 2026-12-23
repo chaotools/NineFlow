@@ -131,12 +131,13 @@ public static class KeyNames
         string norm = Normalize(name);
         // 先加入者优先（避免别名覆盖主名）
         KeyMap.TryAdd(norm, (vk, extended));
+        if (vk is >= 0xA6 and <= 0xB7) DisplayMap.TryAdd(vk, name);
     }
 
     private static string Normalize(string name)
     {
         if (string.IsNullOrEmpty(name)) return string.Empty;
-        Span<char> buf = stackalloc char[name.Length];
+        Span<char> buf = name.Length <= 128 ? stackalloc char[name.Length] : new char[name.Length];
         int n = 0;
         foreach (char c in name)
         {

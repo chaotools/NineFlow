@@ -89,6 +89,36 @@ public sealed class HotkeyRegistry : IDisposable
         DiagnosticLog.Error("hotkey", $"替换热键失败后，原来的热键（id={id}）也装不回去了");
     }
 
+    public string? ActiveKey(int id) => _entries.GetValueOrDefault(id)?.Def.Display;
+
+    public bool TryReplaceGroup(IReadOnlyList<(int Id, HotkeyDef Key, Action Handler)> bindings, out string error)
+    {
+        error = string.Empty;
+        if (bindings.Select(b => b.Id).Distinct().Count() != bindings.Count ||
+            bindings.Select(b => (b.Key.VirtualKey, b.Key.Modifiers)).Distinct().Count() != bindings.Count)
+        {
+            error = "快捷键重复";
+            return false;
+        }
+        var changed = bindings.Where(b => !_entries.TryGetValue(b.Id, out var entry) ||
+            entry.Def.VirtualKey != b.Key.VirtualKey || entry.Def.Modifiers != b.Key.Modifiers).ToList();
+        var old = changed.Where(b => _entries.ContainsKey(b.Id)).ToDictionary(b => b.Id, b => _entries[b.Id]);
+        foreach (int id in old.Keys) Unregister(id);
+        foreach (var binding in changed)
+        {
+            if (TryRegister(binding.Id, binding.Key, binding.Handler, out var reason, out int code)) continue;
+            error = reason == HotkeyRegistrationError.AlreadyInUse
+                ? UiText.T("hotkey.taken", binding.Key.Display)
+                : UiText.T("hotkey.failed", binding.Key.Display, code);
+            foreach (var item in changed) Unregister(item.Id);
+            foreach (var pair in old)
+                if (!TryRegister(pair.Key, pair.Value.Def, pair.Value.Handler, out _, out _))
+                    error += "。无法恢复 " + pair.Value.Def.Display;
+            return false;
+        }
+        return true;
+    }
+
     public void Unregister(int id)
     {
         if (_entries.Remove(id))

@@ -20,6 +20,13 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
+        if (e.Args.Length == 4 && e.Args[0] == NineFlow.Core.UpdateInstaller.Apply)
+        {
+            NineFlow.Core.UpdateInstaller.RunHelper(e.Args);
+            Shutdown();
+            return;
+        }
+
         RedirectTempToAppDirectory();
 
         _mutex = new Mutex(initiallyOwned: true, name: MutexName, out bool createdNew);
@@ -38,6 +45,14 @@ public partial class App : System.Windows.Application
         var window = new MainWindow(_showEvent);
         MainWindow = window;
         window.Show();
+        if (e.Args.Length == 3 && e.Args[0] == NineFlow.Core.UpdateInstaller.Ready)
+            _ = NineFlow.Core.UpdateInstaller.CleanupAsync(e.Args[2]);
+        if (e.Args.Length == 3 && e.Args[0] == NineFlow.Core.UpdateInstaller.Ready &&
+            Guid.TryParseExact(e.Args[1], "N", out _) &&
+            EventWaitHandle.TryOpenExisting(@"Local\NineFlow." + e.Args[1], out var ready))
+        {
+            using (ready) ready.Set();
+        }
     }
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

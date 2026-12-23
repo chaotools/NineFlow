@@ -46,6 +46,7 @@ public sealed class KeySender : IKeySender
             0 => $"按键发送不完整（{sent}/{inputs.Count}），可能被安全软件拦截。",
             _ => $"按键发送失败（Windows 错误 {lastError}）。",
         };
+        if (sent > 0) error += $" 已提交 {sent}/{inputs.Count} 个输入事件，请核对当前按键状态。";
         return false;
     }
 

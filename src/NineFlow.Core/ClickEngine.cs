@@ -60,7 +60,7 @@ public sealed class ClickEngine : IDisposable
     /// <summary>每次成功发送（含跳过）后触发，可能来自后台线程。</summary>
     public event Action? ProgressChanged;
 
-    /// <summary>非用户主动停止时触发（本轮完成 / 出错），可能来自后台线程。</summary>
+    /// <summary>完成、出错或用户停止时触发，可能来自后台线程。</summary>
     public event Action<EngineStopResult>? Stopped;
 
     public bool IsRunning => _running;
@@ -91,6 +91,8 @@ public sealed class ClickEngine : IDisposable
     public int PrepareSettleMs { get; set; } = 140;
 
     /// <summary>每次发送前的目标窗口校验；返回非空消息时停止本轮。</summary>
+    public Func<bool>? ModifiersHeld { get; set; }
+    public Func<bool>? MouseTargetValid { get; set; }
     public Func<string?>? ValidateBeforeSend { get; set; }
 
     /// <summary>开始一轮连发。计划里的按键已经解析过，引擎不再二次解析。</summary>
@@ -148,7 +150,7 @@ public sealed class ClickEngine : IDisposable
         StartPlan? plan = StartPlanner.TryCreate(
             new StartRequest(
                 slots.ToList(),
-                SkipKey: skipCount > 0 ? skipKey : string.Empty,
+                SkipKey: skipKey,
                 SkipCount: Math.Max(0, skipCount).ToString(CultureInfo.InvariantCulture)),
             out UiProblem? problem);
         if (plan == null)
@@ -249,6 +251,12 @@ public sealed class ClickEngine : IDisposable
                     }
                 }
 
+                for (int i = 0; !_stopRequested && ModifiersHeld?.Invoke() == true; i++)
+                {
+                    if (i >= 150) throw new KeySendException("请松开修饰键后重试。");
+                    Thread.Sleep(10);
+                }
+
                 // 续点：先把光标移过已处理的项目
                 if (_skipTokens != null && _skipCount > 0)
                 {
@@ -261,8 +269,7 @@ public sealed class ClickEngine : IDisposable
                             return;
                         }
 
-                        EnsureCanSend();
-                        if (!_sender.Send(_skipTokens, out string skipError)) throw new KeySendException(skipError);
+                        if (!SendActions(_skipTokens)) break;
                         ProgressChanged?.Invoke();
                         if (_skipDelayMs > 0) Thread.Sleep(_skipDelayMs);
                     }
@@ -277,6 +284,7 @@ public sealed class ClickEngine : IDisposable
                 var clock = Stopwatch.StartNew();
                 session.Begin(0);
 
+                long checkAt = 100;
                 while (!_stopRequested)
                 {
                     long now = clock.ElapsedMilliseconds;
@@ -284,6 +292,7 @@ public sealed class ClickEngine : IDisposable
 
                     if (due.Count == 0)
                     {
+                        if (now >= checkAt) { EnsureCanSend(); checkAt = now + 100; }
                         long wait = session.MillisecondsUntilNextDue(now);
                         if (wait > 2) Thread.Sleep((int)Math.Min(wait - 1, 15));
                         else Thread.SpinWait(150);
@@ -294,14 +303,7 @@ public sealed class ClickEngine : IDisposable
                     {
                         if (_stopRequested) break;
 
-                        EnsureCanSend();
-                        if (!_sender.Send(tokens[index], out string sendError))
-                        {
-                            DiagnosticLog.Error("engine",
-                                $"第 {runId} 轮发送失败：参与行 {index + 1} · {sendError}");
-                            throw new KeySendException(sendError);
-                        }
-
+                        if (!SendActions(tokens[index])) break;
                         session.RecordSent(index);
                         ProgressChanged?.Invoke();
                     }
@@ -322,7 +324,7 @@ public sealed class ClickEngine : IDisposable
         }
         catch (KeySendException ex)
         {
-            DiagnosticLog.Error("engine", $"第 {runId} 轮因发送错误结束：{ex.Message}");
+            DiagnosticLog.Error("engine", $"第 {runId} 轮因发送错误结束");
             Finish(runId, new EngineStopResult(StopReason.Error, ex.Message, session.Snapshot()));
         }
         catch (Exception ex)
@@ -330,6 +332,20 @@ public sealed class ClickEngine : IDisposable
             DiagnosticLog.Exception("engine", ex);
             Finish(runId, new EngineStopResult(StopReason.Error, "连点异常：" + ex.Message, session.Snapshot()));
         }
+    }
+
+    private bool SendActions(IReadOnlyList<SendToken> actions)
+    {
+        for (int i = 0; i < actions.Count; i++)
+        {
+            if (_stopRequested) return false;
+            EnsureCanSend();
+            if (actions[i].Kind == StrokeKind.Mouse && MouseTargetValid?.Invoke() == false)
+                throw new KeySendException("鼠标不在目标进程窗口内，已停止。请核对当前行进度。");
+            if (!_sender.Send(actions.Count == 1 ? actions : new[] { actions[i] }, out string error))
+                throw new KeySendException(error + (i > 0 ? " 当前行已部分执行，请核对。" : ""));
+        }
+        return true;
     }
 
     private void EnsureCanSend()
@@ -358,7 +374,7 @@ public sealed class ClickEngine : IDisposable
         _running = false;
 
         DiagnosticLog.Info("engine",
-            $"第 {runId} 轮结束：{terminal.Reason}{(string.IsNullOrEmpty(terminal.Message) ? string.Empty : " · " + terminal.Message)} · {DescribeSnapshot(terminal.Slots)}");
+            $"第 {runId} 轮结束：{terminal.Reason} · {DescribeSnapshot(terminal.Slots)}");
 
         try
         {
@@ -377,7 +393,7 @@ public sealed class ClickEngine : IDisposable
         foreach (SlotState slot in slots)
         {
             parts.Add(
-                (string.IsNullOrEmpty(slot.Key) ? $"行{slot.Index}" : slot.Key) +
+                $"行{slot.Index}" +
                 " 本" + slot.RunCount + (slot.MaxCount > 0 ? "/" + slot.MaxCount : "") +
                 " 累" + slot.Done);
         }

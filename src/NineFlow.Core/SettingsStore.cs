@@ -7,6 +7,27 @@ public sealed class AppSettings
 {
     public List<SlotState> Slots { get; set; } = AppDefaults.CreateSlots();
 
+    public void ReindexSlots() =>
+        Slots = Slots.Select((slot, i) => slot.WithIndex(i + 1)).ToList();
+
+    public bool MergeProgress(IReadOnlyList<SlotState> runtime)
+    {
+        var indices = new HashSet<int>();
+        foreach (var row in runtime)
+        {
+            if (!indices.Add(row.Index) || row.Index < 1 || row.Index > Slots.Count ||
+                Slots[row.Index - 1].Index != row.Index || Slots[row.Index - 1].Key != row.Key)
+                return false;
+        }
+        foreach (var row in runtime)
+        {
+            var slot = Slots[row.Index - 1];
+            slot.Done = row.Done;
+            slot.RunCount = row.RunCount;
+        }
+        return true;
+    }
+
     public string HotkeyOn { get; set; } = AppDefaults.HotkeyOn;
 
     public string HotkeyOff { get; set; } = AppDefaults.HotkeyOff;
@@ -74,6 +95,9 @@ public sealed class SettingsStore
 
     public string Path { get; }
 
+    private string? _readFailure;
+    public bool CanSave => _readFailure == null;
+
     public bool Exists => File.Exists(Path);
 
     public static string DefaultIniPath(string baseDirectory) =>
@@ -84,6 +108,7 @@ public sealed class SettingsStore
     {
         var settings = new AppSettings();
 
+        _readFailure = null;
         if (!File.Exists(Path)) return settings;
 
         IniDocument document;
@@ -94,14 +119,14 @@ public sealed class SettingsStore
         catch (Exception ex)
         {
             settings.Notes.Add("read|" + ex.Message);
-            if (!TryQuarantineFile()) settings.Notes.Add("quarantine|无法备份损坏配置，已停止后续保存以保护原文件。");
+            _readFailure = ex.Message;
             return settings;
         }
 
         if (document.Errors.Count > 0)
         {
             settings.Notes.Add("syntax|" + document.Errors[0]);
-            if (!TryQuarantineFile()) settings.Notes.Add("quarantine|无法备份损坏配置，已停止后续保存以保护原文件。");
+            if (!TryQuarantineFile()) _readFailure = "无法备份损坏配置，已停止保存。";
         }
 
         // 行数由文件里实际存在的 SlotN 决定：旧配置有 10 行就读出 10 行，
@@ -134,16 +159,29 @@ public sealed class SettingsStore
             if (key != null) slot.Key = key.Trim();
 
             string? intervalText = document.Get(section, "Interval");
-            if (!string.IsNullOrWhiteSpace(intervalText) && TryParseDouble(intervalText, out double interval))
+            if (!string.IsNullOrWhiteSpace(intervalText))
             {
-                slot.Interval = SlotState.ClampInterval(interval);
+                if (TryParseDouble(intervalText, out double interval) && double.IsFinite(interval))
+                    slot.Interval = SlotState.ClampInterval(interval);
+                else
+                {
+                    slot.Enabled = false;
+                    settings.Notes.Add($"interval|第 {index} 行间隔无效，该行已停用。");
+                }
             }
 
             string? maxCountText = document.Get(section, "MaxCount");
-            if (!string.IsNullOrWhiteSpace(maxCountText) &&
-                int.TryParse(maxCountText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxCount))
+            if (maxCountText != null)
             {
-                slot.MaxCount = SlotState.ClampCount(maxCount);
+                if (string.IsNullOrWhiteSpace(maxCountText)) slot.MaxCount = 0;
+                else if (int.TryParse(maxCountText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) && count >= 0)
+                    slot.MaxCount = count;
+                else
+                {
+                    slot.Enabled = false;
+                    slot.MaxCount = 1;
+                    settings.Notes.Add($"count|第 {index} 行次数无效，该行已停用。");
+                }
             }
 
             string? doneText = document.Get(section, "Done");
@@ -277,29 +315,12 @@ public sealed class SettingsStore
 
     private IniDocument LoadForUpdate()
     {
+        if (_readFailure != null) throw new IOException("请重新读取配置后再保存。" + _readFailure);
         if (!File.Exists(Path)) return new IniDocument();
-
-        try
-        {
-            IniDocument document = IniDocument.Load(Path);
-            if (document.Errors.Count == 0) return document;
-
-            if (!TryQuarantineFile())
-            {
-                throw new InvalidDataException("配置文件存在语法错误且无法备份，已停止保存以保护原文件。");
-            }
-
-            return new IniDocument();
-        }
-        catch (Exception ex) when (ex is not InvalidDataException)
-        {
-            if (!TryQuarantineFile())
-            {
-                throw new InvalidDataException("配置文件损坏且无法备份，已停止保存以保护原文件。", ex);
-            }
-
-            return new IniDocument();
-        }
+        var document = IniDocument.Load(Path);
+        if (document.Errors.Count != 0)
+            throw new InvalidDataException("磁盘配置存在错误，请先重新读取并备份。");
+        return document;
     }
 
     private bool TryQuarantineFile()

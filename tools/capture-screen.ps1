@@ -1,5 +1,5 @@
 param(
-    [string]$OutputPath = "C:\Users\0409\Documents\NineFlow\artifacts\window.png",
+    [string]$OutputPath = "$PSScriptRoot/../artifacts/window.png",
     [int]$TimeoutSeconds = 10
 )
 

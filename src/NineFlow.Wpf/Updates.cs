@@ -8,43 +8,53 @@ namespace NineFlow.Wpf;
 
 /// <summary>
 /// 检查更新与静默安装：
-/// 检查 GitHub Release → 有新版确认 → 下载校验 → 启动替换脚本 → 退出由脚本重启。
+/// 检查 GitHub Release → 有新版确认 → 下载校验 → 启动更新进程 → 退出后由独立进程替换并确认重启。
 /// </summary>
 public partial class MainWindow
 {
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _installing;
+
     private static Version CurrentVersion =>
         UpdateService.Normalize(typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 0, 0));
 
-    private void OnLoadedForUpdates()
+    private void RefreshUpdateMenu()
     {
-        ReportPreviousUpdateFailure();
-        if (_settings.AutoCheckUpdate) _ = AutoCheckForUpdatesAsync();
+        bool idle = !_engine.IsRunning && !_updateBusy && !_keyCapture.IsCapturing && !InputBlocked;
+        MiUpdate.IsEnabled = MiUpdateMirror.IsEnabled = MiRestoreDefaults.IsEnabled = idle;
     }
 
-    /// <summary>上次替换脚本失败会留下日志：启动时提示一次并清理。</summary>
-    private void ReportPreviousUpdateFailure()
+    private void OnLoadedForUpdates()
+    {
+        if (ReportPreviousUpdateFailure()) return;
+        if (_settings.AutoCheckUpdate && Environment.GetEnvironmentVariable("NINEFLOW_SMOKE") != "1") _ = AutoCheckForUpdatesAsync();
+    }
+
+    /// <summary>上次更新进程失败会留下日志：启动时提示一次并保留记录。</summary>
+    private bool ReportPreviousUpdateFailure()
     {
         string logPath = Path.Combine(UpdateInstaller.WorkDirectory, "apply-update.log");
-        if (!File.Exists(logPath)) return;
+        if (!File.Exists(logPath)) return false;
 
         try
         {
-            File.Delete(logPath);
+            File.Move(logPath, logPath + ".previous", true);
         }
         catch
         {
-            // 删不掉不影响提示
+            // 归档失败不影响提示
         }
 
         SetStatus("status.previousUpdateFailed", "OrangeBrush");
+        return true;
     }
 
     private async Task AutoCheckForUpdatesAsync()
     {
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(3));
-            if (_closing || _updateBusy || _engine.IsRunning) return;
+            await Task.Delay(TimeSpan.FromSeconds(3), _lifetime.Token);
+            if (!_settings.AutoCheckUpdate || InputBlocked || _updateBusy || _engine.IsRunning || _keyCapture.IsCapturing) return;
             await CheckForUpdatesAsync(manual: false);
         }
         catch
@@ -57,21 +67,19 @@ public partial class MainWindow
 
     private async Task CheckForUpdatesAsync(bool manual)
     {
-        if (_updateBusy || _closing) return;
-
-        if (_keyCapture.IsCapturing) CancelKeyCapture(restoreValue: true);
+        if (_updateBusy || InputBlocked || _engine.IsRunning || _keyCapture.IsCapturing) return;
 
         _updateBusy = true;
-        MiUpdate.IsEnabled = false;
-        MiUpdateMirror.IsEnabled = false;
-        MiRestoreDefaults.IsEnabled = false;
+        RefreshUpdateMenu();
         DiagnosticLog.Info("update", (manual ? "手动" : "自动") + "检查更新开始");
 
         try
         {
             if (manual) SetStatus("status.checkingUpdate", "TextSecondaryBrush");
 
-            UpdateCheckResult result = await UpdateService.CheckAsync(CurrentVersion);
+            UpdateCheckResult result = await UpdateService.CheckAsync(CurrentVersion, cancellationToken: _lifetime.Token);
+            if (InputBlocked || _engine.IsRunning || _keyCapture.IsCapturing ||
+                (!manual && !_settings.AutoCheckUpdate)) return;
 
             if (result.Status == UpdateCheckStatus.Failed)
             {
@@ -89,26 +97,14 @@ public partial class MainWindow
 
             DiagnosticLog.Info("update", $"发现新版本 {VersionText(release.Version)}（当前 {VersionText(result.CurrentVersion)}）");
 
-            // 运行中绝不弹模态框：否则 SendInput 会打进九序自己的对话框
-            if (_engine.IsRunning)
-            {
-                if (manual)
-                {
-                    SetStatus("status.updateAvailableRunning", "AccentBrush",
-                        VersionText(release.Version), VersionText(result.CurrentVersion));
-                }
-
-                return;
-            }
-
-            if (_keyCapture.IsCapturing) CancelKeyCapture(restoreValue: true);
-
             string text = UiText.T(
                 "dialog.update.text",
                 VersionText(result.CurrentVersion),
                 VersionText(release.Version),
                 FormatSize(release.Size));
 
+            _installing = true;
+            ApplyInstallState(true);
             MessageBoxResult answer = System.Windows.MessageBox.Show(
                 this,
                 text,
@@ -133,27 +129,40 @@ public partial class MainWindow
         }
         finally
         {
+            _installing = false;
             _updateBusy = false;
             if (!_closing)
             {
-                MiUpdate.IsEnabled = !_engine.IsRunning;
-                MiUpdateMirror.IsEnabled = !_engine.IsRunning;
-                MiRestoreDefaults.IsEnabled = !_engine.IsRunning;
+                ApplyInstallState(false);
+                RefreshUpdateMenu();
             }
         }
+    }
+
+    private void ApplyInstallState(bool installing)
+    {
+        if (!installing && _engine.IsRunning) return;
+        BtnStart.IsEnabled = BtnReset.IsEnabled = MiSave.IsEnabled = MiLoad.IsEnabled = !installing;
+        TxtHotkeyOn.IsEnabled = TxtHotkeyOff.IsEnabled = TxtHotkeyReset.IsEnabled = !installing;
+        TxtSkipKey.IsEnabled = TxtSkipCount.IsEnabled = !installing;
+        RowsScroll.IsEnabled = !installing;
+        BtnAddSlot.IsEnabled = !installing && Rows.Count < AppDefaults.MaxSlots;
     }
 
     private void UpdateMirror_Click(object sender, RoutedEventArgs e)
     {
         if (_engine.IsRunning || _updateBusy) return;
-        if (_keyCapture.IsCapturing) CancelKeyCapture(restoreValue: true);
 
         var dialog = new UpdateMirrorDialog(_settings.UpdateMirror) { Owner = this };
-        if (dialog.ShowDialog() != true) return;
+        _modal = true;
+        try { if (dialog.ShowDialog() != true) return; }
+        finally { _modal = false; }
+        var previous = _settings.UpdateMirror;
 
         _settings.UpdateMirror = dialog.MirrorTemplate;
         if (!_store.SaveOptions(_settings, out string error))
         {
+            _settings.UpdateMirror = previous;
             SetStatus("status.saveFailed", "RedBrush", error);
             return;
         }
@@ -161,14 +170,13 @@ public partial class MainWindow
         string description = string.IsNullOrEmpty(_settings.UpdateMirror)
             ? "GitHub 直连"
             : _settings.UpdateMirror;
-        DiagnosticLog.Info("update", "更新下载镜像已保存：" + description);
+        DiagnosticLog.Info("update", "更新下载镜像已保存");
         SetStatus("status.mirrorSaved", "GreenBrush", description);
     }
 
     private async Task DownloadAndApplyAsync(UpdateRelease release)
     {
-        string fileName = Path.GetFileName(release.AssetName);
-        string downloadedPath = Path.Combine(UpdateInstaller.WorkDirectory, fileName);
+        string downloadedPath = Path.Combine(UpdateInstaller.WorkDirectory, Guid.NewGuid().ToString("N"), "candidate.exe");
 
         var progress = new Progress<UpdateDownloadProgress>(update =>
         {
@@ -185,6 +193,7 @@ public partial class MainWindow
                 release,
                 downloadedPath,
                 progress,
+                cancellationToken: _lifetime.Token,
                 mirrorTemplate: _settings.UpdateMirror);
 
             if (result.MirrorError != null)
@@ -198,6 +207,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            if (_closing) return;
             DiagnosticLog.Error("update", "更新包下载失败：" + ex.Message);
             ShowUpdateFailure(ex.Message);
             return;
@@ -210,14 +220,18 @@ public partial class MainWindow
                          ?? Process.GetCurrentProcess().MainModule?.FileName
                          ?? string.Empty;
 
-        if (!UpdateInstaller.TryStart(exePath, downloadedPath, _processId, out string error))
+        if (_closing || _engine.IsRunning || _activeRunId != 0) return;
+        if (!TrySyncValidDraft()) { ShowUpdateFailure("请先修正设置并保存。"); return; }
+        if (!_store.SaveConfig(_settings, out string saveError)) { ShowUpdateFailure(saveError); return; }
+        if (!UpdateInstaller.TryStart(exePath, downloadedPath, release, out string error))
         {
-            DiagnosticLog.Error("update", "替换脚本启动失败：" + error);
+            DiagnosticLog.Error("update", "更新进程启动失败：" + error);
             ShowUpdateFailure(error);
             return;
         }
 
-        DiagnosticLog.Info("update", "替换脚本已启动，主程序退出等待重启");
+        DiagnosticLog.Info("update", "更新进程已启动，主程序退出等待重启");
+        _handoffStarted = true;
         _exiting = true;
         Close();
     }

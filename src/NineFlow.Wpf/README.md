@@ -1,7 +1,7 @@
 # NineFlow.Wpf — WPF 界面层（方案 2）
 
 WPF 界面层与 `NineFlow.Core`（引擎、热键、录键、INI、校验、更新）分离，
-当前 646 项核心逻辑测试（完整 678 项）通过。旧 WinForms 工程已移除，仓库只保留 WPF 一个界面方向。
+当前 676 项核心逻辑断言，真实桌面测试需单独运行。旧 WinForms 工程已移除，仓库只保留 WPF 一个界面方向。
 
 ## 为什么是 WPF
 
@@ -54,4 +54,4 @@ dotnet publish src/NineFlow.Wpf/NineFlow.Wpf.csproj -c Release -o publish
 
 1. `build.ps1`、GitHub Actions（build / ui-tests / release / CodeQL）已切到本工程，产物仍为 `NineFlow.exe`。
 2. 根 `README.md`、`使用说明.md` 与截图已按 WPF 界面更新。
-3. `tools/e2e-v2.ps1` 已按 WPF 自动化树重写，当前 134 项；CI 在 PR / `main` 上自动运行，Release 发布前也会强制执行。
+3. `tools/e2e-v2.ps1` 已按 WPF 自动化树重写。CI 在 PR / `main` 上自动运行，Release 发布前也会强制执行。
