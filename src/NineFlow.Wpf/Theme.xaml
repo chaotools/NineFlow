@@ -2,33 +2,43 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- 配色：与 WinForms 版 Theme.cs 完全一致 -->
-    <SolidColorBrush x:Key="PageBrush" Color="#F5F5F7" />
+    <SolidColorBrush x:Key="PageBrush" Color="#F0F4F9" />
     <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="CardBorderBrush" Color="#E8E8ED" />
-    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#1D1D1F" />
-    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#6E6E73" />
-    <SolidColorBrush x:Key="TextTertiaryBrush" Color="#86868B" />
-    <SolidColorBrush x:Key="TextDisabledBrush" Color="#B9B9C0" />
-    <SolidColorBrush x:Key="AccentBrush" Color="#007AFF" />
-    <SolidColorBrush x:Key="AccentHoverBrush" Color="#1A88FF" />
-    <SolidColorBrush x:Key="AccentPressedBrush" Color="#0062CC" />
-    <SolidColorBrush x:Key="AccentSoftBrush" Color="#E9F1FF" />
-    <SolidColorBrush x:Key="GreenBrush" Color="#34C759" />
-    <SolidColorBrush x:Key="RedBrush" Color="#FF3B30" />
-    <SolidColorBrush x:Key="RedPressedBrush" Color="#D92D23" />
-    <SolidColorBrush x:Key="RedSoftBrush" Color="#FFECEB" />
-    <SolidColorBrush x:Key="OrangeBrush" Color="#FF9500" />
-    <SolidColorBrush x:Key="SecondaryFillBrush" Color="#E9E9EE" />
-    <SolidColorBrush x:Key="SecondaryHoverBrush" Color="#DFDFE6" />
-    <SolidColorBrush x:Key="SecondaryPressedBrush" Color="#D3D3DB" />
-    <SolidColorBrush x:Key="FieldBorderBrush" Color="#D2D2D7" />
-    <SolidColorBrush x:Key="FieldFillDisabledBrush" Color="#F5F5F7" />
-    <SolidColorBrush x:Key="DisabledFillBrush" Color="#F2F2F4" />
-    <SolidColorBrush x:Key="SwitchOffBrush" Color="#D9D9DF" />
-    <SolidColorBrush x:Key="SwitchOffHoverBrush" Color="#C9C9D1" />
-    <SolidColorBrush x:Key="RowOffBrush" Color="#FAFAFC" />
+    <SolidColorBrush x:Key="CardBorderBrush" Color="#DCE5F0" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#15263E" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#4F6078" />
+    <SolidColorBrush x:Key="TextTertiaryBrush" Color="#8193A9" />
+    <SolidColorBrush x:Key="TextDisabledBrush" Color="#8391A4" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#2864E8" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#3475F0" />
+    <SolidColorBrush x:Key="AccentPressedBrush" Color="#1C49BC" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#E6EEFF" />
+    <SolidColorBrush x:Key="GreenBrush" Color="#137F50" />
+    <SolidColorBrush x:Key="RedBrush" Color="#C52D38" />
+    <SolidColorBrush x:Key="RedPressedBrush" Color="#9E2030" />
+    <SolidColorBrush x:Key="RedSoftBrush" Color="#FDECEF" />
+    <SolidColorBrush x:Key="OrangeBrush" Color="#A45B08" />
+    <SolidColorBrush x:Key="SecondaryFillBrush" Color="#E5EDF8" />
+    <SolidColorBrush x:Key="SecondaryHoverBrush" Color="#D9E5F6" />
+    <SolidColorBrush x:Key="SecondaryPressedBrush" Color="#CBD9ED" />
+    <SolidColorBrush x:Key="FieldBorderBrush" Color="#B6C8DF" />
+    <SolidColorBrush x:Key="FieldFillDisabledBrush" Color="#F2F5F9" />
+    <SolidColorBrush x:Key="DisabledFillBrush" Color="#E8EEF5" />
+    <SolidColorBrush x:Key="SwitchOffBrush" Color="#C4D0DE" />
+    <SolidColorBrush x:Key="SwitchOffHoverBrush" Color="#AEBED0" />
+    <SolidColorBrush x:Key="RowOffBrush" Color="#F5F8FC" />
 
     <!-- 文本 -->
+    <Style x:Key="ButtonFocusRing" TargetType="Control">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Control">
+                    <Border Margin="2" CornerRadius="5" BorderBrush="#769BFF" BorderThickness="2" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="H2" TargetType="TextBlock">
         <Setter Property="FontSize" Value="14" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -51,7 +61,7 @@
     </Style>
 
     <Style x:Key="MetricValue" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="17" />
+        <Setter Property="FontSize" Value="21" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -62,7 +72,7 @@
         <Setter Property="Background" Value="{StaticResource CardBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource CardBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="CornerRadius" Value="10" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
@@ -79,11 +89,11 @@
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonFocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="bd" Background="{StaticResource AccentBrush}" CornerRadius="10" SnapsToDevicePixels="True">
+                    <Border x:Name="bd" Background="{StaticResource AccentBrush}" CornerRadius="7" SnapsToDevicePixels="True">
                         <ContentPresenter Margin="12,0" HorizontalAlignment="Center" VerticalAlignment="Center"
                                           TextElement.Foreground="{TemplateBinding Foreground}" />
                     </Border>
@@ -109,11 +119,11 @@
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonFocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="bd" Background="{StaticResource SecondaryFillBrush}" CornerRadius="10" SnapsToDevicePixels="True">
+                    <Border x:Name="bd" Background="{StaticResource SecondaryFillBrush}" CornerRadius="7" SnapsToDevicePixels="True">
                         <ContentPresenter Margin="12,0" HorizontalAlignment="Center" VerticalAlignment="Center"
                                           TextElement.Foreground="{TemplateBinding Foreground}" />
                     </Border>
@@ -139,11 +149,11 @@
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonFocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="bd" Background="{StaticResource RedSoftBrush}" CornerRadius="10" SnapsToDevicePixels="True">
+                    <Border x:Name="bd" Background="{StaticResource RedSoftBrush}" CornerRadius="7" SnapsToDevicePixels="True">
                         <ContentPresenter Margin="12,0" HorizontalAlignment="Center" VerticalAlignment="Center"
                                           TextElement.Foreground="{TemplateBinding Foreground}" />
                     </Border>
@@ -170,7 +180,7 @@
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonFocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -272,23 +282,23 @@
     </Style>
 
     <!-- ============ 「极简单面板」补充：一块白面 + 发丝线，控件只在交互时显形 ============ -->
-    <SolidColorBrush x:Key="RowLineBrush" Color="#F0F0F4" />
-    <SolidColorBrush x:Key="HairlineBrush" Color="#E6E6EB" />
-    <SolidColorBrush x:Key="SubFillBrush" Color="#F5F5F8" />
-    <SolidColorBrush x:Key="SubFillHoverBrush" Color="#EDEDF2" />
-    <SolidColorBrush x:Key="TextFaintBrush" Color="#A3A3AB" />
-    <SolidColorBrush x:Key="DashBorderBrush" Color="#D9D9E1" />
-    <SolidColorBrush x:Key="KbdBorderBrush" Color="#E3E3E8" />
+    <SolidColorBrush x:Key="RowLineBrush" Color="#E8EEF5" />
+    <SolidColorBrush x:Key="HairlineBrush" Color="#DCE5F0" />
+    <SolidColorBrush x:Key="SubFillBrush" Color="#F2F6FC" />
+    <SolidColorBrush x:Key="SubFillHoverBrush" Color="#E7EFFA" />
+    <SolidColorBrush x:Key="TextFaintBrush" Color="#64758A" />
+    <SolidColorBrush x:Key="DashBorderBrush" Color="#B4C6DD" />
+    <SolidColorBrush x:Key="KbdBorderBrush" Color="#D3DFEE" />
 
     <Style x:Key="ColumnHead" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="10" />
-        <Setter Property="Foreground" Value="{StaticResource TextFaintBrush}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <Style x:Key="ChipLabel" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="10" />
-        <Setter Property="Foreground" Value="{StaticResource TextTertiaryBrush}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Margin" Value="5,0,14,0" />
     </Style>
@@ -343,12 +353,12 @@
 
     <!-- 间隔：安静的灰底，聚焦才显出边框 -->
     <Style x:Key="CompactField" TargetType="TextBox">
-        <Setter Property="Height" Value="28" />
+        <Setter Property="Height" Value="30" />
         <Setter Property="Background" Value="{StaticResource SubFillBrush}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{StaticResource KbdBorderBrush}" />
         <Setter Property="Padding" Value="2,0" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -380,12 +390,12 @@
 
     <!-- 次数：平时是纯数字，鼠标划过去才浮出底色 -->
     <Style x:Key="PlainField" TargetType="TextBox">
-        <Setter Property="Height" Value="28" />
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Background" Value="{StaticResource SubFillBrush}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{StaticResource KbdBorderBrush}" />
         <Setter Property="Padding" Value="2,0" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -416,11 +426,11 @@
 
     <!-- 页脚里的键帽：看着是键帽，点进去就能改 -->
     <Style x:Key="KbdBox" TargetType="TextBox">
-        <Setter Property="Height" Value="22" />
+        <Setter Property="Height" Value="26" />
         <Setter Property="Width" Value="34" />
         <Setter Property="Background" Value="White" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-        <Setter Property="FontSize" Value="10" />
+        <Setter Property="FontSize" Value="11" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="BorderBrush" Value="{StaticResource KbdBorderBrush}" />
         <Setter Property="Padding" Value="0" />
@@ -454,7 +464,7 @@
     <!-- 顶栏的类型图标按钮：没有底，只在悬停时浮出 -->
     <Style x:Key="GhostIconButton" TargetType="Button">
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonFocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -476,11 +486,11 @@
 
     <!-- 添加一行：虚线框 -->
     <Style x:Key="AddRowButton" TargetType="Button">
-        <Setter Property="Height" Value="26" />
-        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="FontSize" Value="11.5" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonFocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -510,9 +520,9 @@
         <Setter Property="Width" Value="22" />
         <Setter Property="Height" Value="22" />
         <Setter Property="FontSize" Value="11" />
-        <Setter Property="Foreground" Value="#C2C2CA" />
+        <Setter Property="Foreground" Value="#64758A" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonFocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -539,7 +549,7 @@
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="FontSize" Value="10.5" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonFocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -590,7 +600,7 @@
                                 <Thumb>
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
-                                            <Border CornerRadius="3" Background="#D4D4DB" Margin="6,2" />
+                                            <Border CornerRadius="3" Background="#B8C8DA" Margin="6,2" />
                                         </ControlTemplate>
                                     </Thumb.Template>
                                 </Thumb>
