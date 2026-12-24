@@ -4,7 +4,7 @@
         Title="更新下载镜像"
         Width="560" MinWidth="440" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="White" FontFamily="Microsoft YaHei UI" FontSize="12"
+        Background="{StaticResource PageBrush}" FontFamily="Microsoft YaHei UI" FontSize="12"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Grid Margin="20">
         <Grid.RowDefinitions>
